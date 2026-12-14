@@ -94,6 +94,18 @@ window.TELAS_SISTEMA = [
         icone:'📦'
     },
 
+    /* Controle de obras: acesso individual no Cadastro de Logins. */
+    {id:'obras',nome:'Controle de obras',icone:'🏗️'},
+    /* Controle de frota: permissão individual. */
+    {id:'veiculos',nome:'Controle de veículos',icone:'🚘'},
+
+    /* Viagens: acesso selecionável no Cadastro de Logins. */
+    {
+        id:'viagens',
+        nome:'Viagens',
+        icone:'🚐'
+    },
+
 
     {
         id:'recados-ocorrencias',
@@ -342,6 +354,9 @@ function () {
         'orcamentos',
         'ordens-servico',
         'solicitacoes',
+        'viagens',
+        'obras',
+        'veiculos',
         'clientes',
         'estoque',
         'financeiro',

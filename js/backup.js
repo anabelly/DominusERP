@@ -727,6 +727,18 @@ Deseja continuar?`
 
             window.db = {
 
+                /* Restaura o controle de viagens, inclusive as despesas vinculadas.
+                   Backups antigos não possuem esta coleção. */
+                obras: Array.isArray(dados.obras) ? dados.obras : [],
+                /* Backups anteriores à frota começam com a coleção vazia. */
+                veiculos: Array.isArray(dados.veiculos) ? dados.veiculos : [],
+
+                viagens:
+
+                    Array.isArray(dados.viagens)
+                    ? dados.viagens
+                    : [],
+
 
                 funcionarios:
 

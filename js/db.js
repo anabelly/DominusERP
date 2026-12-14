@@ -278,6 +278,9 @@ window.db = {
 
     funcionarios:[],
 
+    /* Cadastro independente de pessoas que recebem comissão. */
+    comissionados:[],
+
     /*
         USUÁRIOS / LOGINS DO SISTEMA
 
@@ -341,6 +344,13 @@ window.db = {
 
     /* Recados e ocorrências internas. */
     recadosOcorrencias:[],
+
+    /* Viagens e despesas próprias, sem integração financeira. */
+    viagens:[],
+    /* Controle de materiais por obra, independente do estoque e financeiro. */
+    obras:[],
+    /* Frota independente do Financeiro. */
+    veiculos:[],
 
     /* Registros de retrabalho vinculados à operação/comercial. */
     retrabalhos:[],
@@ -502,6 +512,8 @@ async function(){
 
             window.db = {
 
+                comissionados: Array.isArray(saved.comissionados) ? saved.comissionados : [],
+
                 funcionarios:
 
                     saved.funcionarios
@@ -618,6 +630,16 @@ async function(){
                     :
                     [],
 
+
+                /* Mantém viagens ao recarregar o banco; bancos antigos começam vazios. */
+                obras: Array.isArray(saved.obras) ? saved.obras : [],
+                veiculos: Array.isArray(saved.veiculos) ? saved.veiculos : [],
+
+                viagens:
+
+                    Array.isArray(saved.viagens)
+                    ? saved.viagens
+                    : [],
 
                 recadosOcorrencias:
 

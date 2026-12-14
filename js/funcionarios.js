@@ -702,6 +702,10 @@ window.removerCargoFuncionarioCadastro = async function (botao) {
     Gerador de recibos pequenos para pagamentos de funcionários.
 
     TIPOS DISPONÍVEIS:
+    - 13º Salário
+    - Adiantamento do 13º
+    - Prestação de Serviço
+    - Ajuda de Custo para Transporte
     - Adiantamento
     - Auxílio Combustível
     - Diária
@@ -710,6 +714,7 @@ window.removerCargoFuncionarioCadastro = async function (botao) {
     - Vale Transporte
 
     REGRAS DOS CAMPOS:
+    - Novos quatro modelos: somente valor informado manualmente.
     - Adiantamento:
         valor + bonificação
     - Auxílio Combustível:
@@ -736,6 +741,10 @@ window.removerCargoFuncionarioCadastro = async function (botao) {
 function tiposReciboFuncionario() {
 
     return [
+        '13º Salário',
+        'Adiantamento do 13º',
+        'Prestação de Serviço',
+        'Ajuda de Custo para Transporte',
         'Adiantamento',
         'Auxílio Combustível',
         'Diária',
@@ -755,6 +764,17 @@ function tiposReciboFuncionario() {
     );
 }
 
+
+/* Novos modelos avulsos: o valor informado é o total, sem cálculo de folha. */
+function rotuloValorNovoReciboFuncionario(tipo) {
+    const rotulos = {
+        '13º Salário': 'Valor do 13º salário',
+        'Adiantamento do 13º': 'Valor do adiantamento do 13º',
+        'Prestação de Serviço': 'Valor da prestação de serviço',
+        'Ajuda de Custo para Transporte': 'Valor da ajuda de custo para transporte',
+    };
+    return Object.prototype.hasOwnProperty.call(rotulos, tipo) ? rotulos[tipo] : '';
+}
 
 /* --------------------------------------------------------- */
 /* funcionariosAtivosRecibo                                  */
@@ -1098,6 +1118,35 @@ function () {
 /* Exibe apenas os campos permitidos para cada tipo.         */
 /* --------------------------------------------------------- */
 
+/* Períodos específicos por modelo de recibo, compartilhados entre individual e lote. */
+function camposPeriodoReciboFuncionario(tipo, prefixo, lote = false) {
+    const atributo = nome => lote ? `data-campo="${nome}"` : `id="${prefixo}${nome}"`;
+    const campo = (nome, rotulo, formato, valor = '', obrigatorio = false) => `<div><label>${rotulo}</label><input ${atributo(nome)} type="${formato}" value="${valor}" ${obrigatorio ? 'required' : ''}></div>`;
+    if (tipo === 'Diária') return '';
+    if (tipo === 'Prestação de Serviço') return campo('servicoInicio','Data do serviço *','date', '', true) + campo('servicoFim','Data final (opcional)','date');
+    return campo('competencia',tipo === 'Vale' ? 'Mês do desconto *' : 'Competência *','month',tipo === 'Vale' ? '' : competenciaAtualReciboFuncionario(),true);
+}
+function mesDescontoReciboFuncionario(valor) {
+    const [ano, mes] = String(valor || '').split('-');
+    const nomes = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+    return nomes[Number(mes)-1] ? `${nomes[Number(mes)-1]} de ${ano}` : '';
+}
+function erroPeriodoReciboFuncionario(tipo, mes, inicio, fim) {
+    if (tipo === 'Diária') return '';
+    if (tipo === 'Prestação de Serviço') {
+        if (!inicio) return 'Informe a data da realização do serviço.';
+        if (fim && fim < inicio) return 'A data final do serviço não pode ser anterior à inicial.';
+        return '';
+    }
+    return mes ? '' : (tipo === 'Vale' ? 'Selecione o mês do desconto do vale.' : 'Selecione a competência.');
+}
+function periodoDocumentoReciboFuncionario(dados, competencia) {
+    if (dados.tipo === 'Diária') return {rotulo:'Dias trabalhados', valor:String(dados.quantidadeDiarias)};
+    if (dados.tipo === 'Prestação de Serviço') return {rotulo:'Data do serviço', valor:formatarDataCarreira(dados.servicoInicio) + (dados.servicoFim && dados.servicoFim !== dados.servicoInicio ? ' até ' + formatarDataCarreira(dados.servicoFim) : '')};
+    if (dados.tipo === 'Vale') return {rotulo:'Mês do desconto', valor:mesDescontoReciboFuncionario(dados.mesDesconto)};
+    return {rotulo:'Competência', valor:competencia};
+}
+
 window.atualizarCamposReciboFuncionario =
 function () {
 
@@ -1120,6 +1169,9 @@ function () {
 
         return;
     }
+
+    const periodo = document.getElementById('recibo-funcionario-periodo');
+    if (periodo) { periodo.innerHTML = camposPeriodoReciboFuncionario(tipo, 'recibo-funcionario-'); periodo.style.display = tipo === 'Diária' ? 'none' : 'contents'; }
 
     const campoValor =
         (
@@ -1344,6 +1396,10 @@ function () {
             );
     }
 
+    else if (rotuloValorNovoReciboFuncionario(tipo)) {
+        container.innerHTML = campoValor(rotuloValorNovoReciboFuncionario(tipo));
+    }
+
     else {
 
         /*
@@ -1489,19 +1545,9 @@ function () {
                 </div>
 
 
-                <div>
-
-                    <label>
-                        Competência *
-                    </label>
-
-                    <input
-                        id="recibo-funcionario-competencia"
-                        type="month"
-                        value="${competenciaAtualReciboFuncionario()}">
-
+                <div id="recibo-funcionario-periodo" style="display:contents">
+                    ${camposPeriodoReciboFuncionario('', 'recibo-funcionario-')}
                 </div>
-
 
                 <div>
 
@@ -1628,6 +1674,10 @@ function tituloTipoReciboFuncionario(
 ) {
 
     const mapa = {
+        '13º Salário': 'RECIBO DE 13º SALÁRIO',
+        'Adiantamento do 13º': 'RECIBO DE ADIANTAMENTO DO 13º SALÁRIO',
+        'Prestação de Serviço': 'RECIBO DE PRESTAÇÃO DE SERVIÇO',
+        'Ajuda de Custo para Transporte': 'RECIBO DE AJUDA DE CUSTO PARA TRANSPORTE',
 
         'Adiantamento':
             'RECIBO DE ADIANTAMENTO',
@@ -1708,8 +1758,7 @@ function textoReferenciaReciboFuncionario(
 
         return (
             `referente a ${dados.quantidadeDiarias} ${palavra} freelancer, ` +
-            `no valor unitário de ${formatarMoeda(dados.valorDiaria)}, ` +
-            `da competência ${competenciaTexto}.`
+            `no valor unitário de ${formatarMoeda(dados.valorDiaria)}.`
         );
     }
 
@@ -1742,6 +1791,22 @@ function textoReferenciaReciboFuncionario(
             `no valor unitário de ${formatarMoeda(dados.valorPassagem)}, ` +
             `da competência ${competenciaTexto}.`
         );
+    }
+
+    if (dados.tipo === 'Prestação de Serviço') {
+        const periodo = periodoDocumentoReciboFuncionario(dados, competencia);
+        return `referente à prestação de serviço realizada ${dados.servicoFim && dados.servicoFim !== dados.servicoInicio ? 'no período de' : 'em'} ${escaparHTMLFuncionario(periodo.valor)}.`;
+    }
+    if (dados.tipo === 'Vale') return `referente a vale, que será descontado no salário do mês de ${escaparHTMLFuncionario(mesDescontoReciboFuncionario(dados.mesDesconto))}.`;
+
+    // Referências específicas dos novos modelos, compartilhadas com a emissão em lote.
+    const referenciasNovas = {
+        '13º Salário': 'referente ao pagamento do 13º salário da competência',
+        'Adiantamento do 13º': 'referente ao adiantamento do 13º salário da competência',
+        'Ajuda de Custo para Transporte': 'referente à ajuda de custo para transporte da competência',
+    };
+    if (rotuloValorNovoReciboFuncionario(dados.tipo)) {
+        return `${referenciasNovas[dados.tipo]} ${competenciaTexto}.`;
     }
 
     return (
@@ -1914,7 +1979,7 @@ window.alternarReciboExtraFuncionario = function(checkbox, numero) {
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px">
             <div><label>Funcionário *</label><select data-campo="funcionario"><option value="">Selecione...</option>${nomes}</select></div>
             <div><label>Tipo de Recibo *</label><select data-campo="tipo" onchange="atualizarReciboExtraFuncionario(this)"><option value="">Selecione...</option>${tipos}</select></div>
-            <div><label>Competência *</label><input data-campo="competencia" type="month" value="${competenciaAtualReciboFuncionario()}"></div>
+            <div data-periodo-recibo style="display:contents">${camposPeriodoReciboFuncionario('', '', true)}</div>
             <div><label>Data do Recebimento *</label><input data-campo="data" type="date" value="${dataHojeFuncionario()}"></div>
         </div>
         <div data-campos-extra style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:14px"></div>
@@ -1931,6 +1996,8 @@ window.atualizarReciboExtraFuncionario = function(elemento) {
     const bloco = elemento.closest('.recibo-extra-funcionario');
     if (!bloco) return;
     const tipo = bloco.querySelector('[data-campo="tipo"]').value;
+    const periodo = bloco.querySelector('[data-periodo-recibo]');
+    if (periodo) { periodo.innerHTML = camposPeriodoReciboFuncionario(tipo, '', true); periodo.style.display = tipo === 'Diária' ? 'none' : 'contents'; }
     const campos = bloco.querySelector('[data-campos-extra]');
     const campo = (nome, titulo, valor = '') => `<div><label>${titulo}</label><input data-valor="${nome}" type="number" min="0" step="0.01" placeholder="0,00" value="${valor}" oninput="recalcularReciboExtraFuncionario(this)"></div>`;
     if (tipo === 'Salário') campos.innerHTML = campo('valor','Valor do salário') + campo('descontos','Descontos') + campo('bonificacao','Bonificação') + campo('horasExtras','Horas extras');
@@ -1939,6 +2006,7 @@ window.atualizarReciboExtraFuncionario = function(elemento) {
     else if (tipo === 'Vale Transporte') campos.innerHTML = campo('quantidadePassagens','Quantidade de passagens',1) + campo('valorPassagem','Valor da passagem');
     else if (tipo === 'Auxílio Combustível') campos.innerHTML = campo('valor','Valor do auxílio combustível');
     else if (tipo === 'Vale') campos.innerHTML = campo('valor','Valor do vale');
+    else if (rotuloValorNovoReciboFuncionario(tipo)) campos.innerHTML = campo('valor',rotuloValorNovoReciboFuncionario(tipo));
     else campos.innerHTML = '';
     recalcularReciboExtraFuncionario(elemento);
 };
@@ -1971,20 +2039,25 @@ async function gerarLoteRecibosFuncionario() {
     const campo = id => document.getElementById('recibo-funcionario-' + id)?.value || '';
     const extras = Array.from(document.querySelectorAll('.recibo-extra-funcionario'));
     const primeiro = {
-        indice:campo('indice'), tipo:campo('tipo'), competencia:campo('competencia'), data:campo('data'),
+        indice:campo('indice'), tipo:campo('tipo'), competencia:campo('competencia'), data:campo('data'), servicoInicio:campo('servicoInicio'), servicoFim:campo('servicoFim'),
         dados:calcularDadosReciboFuncionario()
     };
     const recibos = [primeiro, ...extras.map(bloco => ({
         indice:bloco.querySelector('[data-campo="funcionario"]').value,
         tipo:bloco.querySelector('[data-campo="tipo"]').value,
-        competencia:bloco.querySelector('[data-campo="competencia"]').value,
+        competencia:bloco.querySelector('[data-campo="competencia"]')?.value || '',
+        servicoInicio:bloco.querySelector('[data-campo="servicoInicio"]')?.value || '',
+        servicoFim:bloco.querySelector('[data-campo="servicoFim"]')?.value || '', 
         data:bloco.querySelector('[data-campo="data"]').value,
         dados:dadosReciboExtraFuncionario(bloco)
     }))];
     for (let i=0; i<recibos.length; i++) {
         const r = recibos[i];
         const f = r.indice === '' ? null : db.funcionarios[Number(r.indice)];
-        if (!f || f.status !== 'Ativo' || !r.tipo || !r.competencia || !r.data || !(r.dados.total > 0)
+        const erroPeriodo = erroPeriodoReciboFuncionario(r.tipo,r.competencia,r.servicoInicio,r.servicoFim);
+        if (erroPeriodo) { alert(`Recibo ${i+1}: ${erroPeriodo}`); return; }
+        Object.assign(r.dados, {servicoInicio:r.servicoInicio, servicoFim:r.servicoFim, mesDesconto:r.competencia});
+        if (!f || f.status !== 'Ativo' || !r.tipo || !r.data || !(r.dados.total > 0)
             || (r.tipo === 'Diária' && !(r.dados.quantidadeDiarias > 0 && r.dados.valorDiaria > 0))
             || (r.tipo === 'Vale Transporte' && !(r.dados.quantidadePassagens > 0 && r.dados.valorPassagem > 0))) {
             alert(`Verifique funcionário, tipo, datas e valores do recibo ${i+1}.`);
@@ -1997,6 +2070,7 @@ async function gerarLoteRecibosFuncionario() {
     const cards = recibos.map((r,i) => {
         const dados = r.dados;
         const competencia = formatarCompetenciaReciboFuncionario(r.competencia);
+        const periodo = periodoDocumentoReciboFuncionario(dados,competencia);
         const referencia = textoReferenciaReciboFuncionario(dados,competencia);
         const detalhes = detalhesReciboFuncionario(dados);
         const pessoa = escaparHTMLFuncionario(r.funcionario.nome || 'Funcionário');
@@ -2008,25 +2082,72 @@ async function gerarLoteRecibosFuncionario() {
             <div class="valor">${formatarMoeda(dados.total)}</div>
             <div class="referencia">${referencia}</div>
             ${detalhes ? `<div class="detalhes">${detalhes}</div>` : ''}
-            <div class="rodape"><span><b>Competência:</b> ${escaparHTMLFuncionario(competencia)}</span>
+            <div class="rodape"><span><b>${escaparHTMLFuncionario(periodo.rotulo)}:</b> ${escaparHTMLFuncionario(periodo.valor)}</span>
             <span><b>Data:</b> ${escaparHTMLFuncionario(formatarDataCarreira(r.data))}</span></div>
             <div class="assinatura"><b>Assinatura:</b><span class="linha"></span><b>${pessoa}</b></div>
             </section>`;
     });
+    // Agrupa no máximo três recibos por folha, sem reduzir os grupos de um ou dois.
+    const paginas = [];
+    for (let inicio = 0; inicio < cards.length; inicio += 3) {
+        const grupo = cards.slice(inicio, inicio + 3);
+        paginas.push(`<div class="pagina-recibos${grupo.length === 3 ? ' tres-recibos' : ''}">${grupo.join('')}</div>`);
+    }
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Recibos de Funcionários</title>
     <style>
-        @page{size:A4 portrait;margin:9mm}
-        *{box-sizing:border-box}html,body{margin:0;background:white;color:#111827;font-family:Arial,sans-serif}
-        body{padding:0}.recibo-lote{border:1px solid #9ca3af;margin:0 0 5mm;padding:0;break-inside:avoid;page-break-inside:avoid}
+        /* Impressão em lote: mesmas dimensões e tipografia do recibo individual.
+           Grupos de um ou dois mantêm o tamanho original; grupos de três usam compactação própria. */
+        @page{size:A4 portrait;margin:10mm}
+        *{box-sizing:border-box}html,body{margin:0;background:white;color:#111827;font-family:Arial,Helvetica,sans-serif}
+        body{padding:0}
+        .recibo-lote{width:190mm;max-width:100%;min-height:100mm;border:1.5px solid #9ca3af;margin:0 auto 5mm;padding:0;break-inside:avoid;page-break-inside:avoid}
         .recibo-lote:not(:last-child){position:relative}
-        .recibo-lote:not(:last-child)::after{content:'✂  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -';position:absolute;top:calc(100% + 1mm);left:0;width:100%;text-align:center;font-size:10px;color:#6b7280;white-space:nowrap;overflow:hidden}
-        header{display:grid;grid-template-columns:1fr 40mm;border-bottom:1px solid #cbd5e1;min-height:17mm;text-align:center}header>div:first-child{padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px}.ident{font-weight:900;font-size:10px}.logo{border-left:1px solid #cbd5e1;display:flex;align-items:center;justify-content:center;padding:4px;font-size:11px;font-weight:bold}.logo img{max-width:36mm;max-height:14mm;object-fit:contain}
-        .declaracao{text-align:center;font-size:10px;padding:6px 8px 2px}.valor{text-align:center;color:#dc2626;font-size:20px;font-weight:900;padding:3px 0 5px;border-bottom:1px solid #e5e7eb}
-        .referencia{text-align:center;font-size:10px;padding:6px 10px;border-bottom:1px solid #e5e7eb}
-        .detalhes{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;padding:5px 12px;border-bottom:1px solid #e5e7eb}.detail-row{display:flex;justify-content:space-between;font-size:9px;gap:8px}.detail-row span{color:#475569}
-        .rodape{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #e5e7eb;font-size:10px}.rodape span{padding:5px 10px}.rodape span+span{border-left:1px solid #e5e7eb}
-        .assinatura{display:flex;align-items:flex-end;gap:8px;padding:10px 12px 8px;min-height:17mm;font-size:10px}.assinatura .linha{flex:1;border-bottom:1px solid #111827;height:12px}.assinatura b:last-child{text-transform:uppercase}
-    </style></head><body>${cards.join('')}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));<\/script></body></html>`;
+        .recibo-lote:not(:last-child)::after{content:'✂  - - - - - - - - - - - - - - - - - - - - - - - - -';position:absolute;top:calc(100% + 1mm);left:0;width:100%;text-align:center;font-size:10px;color:#6b7280;white-space:nowrap;overflow:hidden}
+        header{display:grid;grid-template-columns:1fr 48mm;border-bottom:1px solid #d1d5db;min-height:26mm;text-align:center}
+        header>div:first-child{padding:7px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:18px;font-weight:900}
+        header>div:first-child>strong{font-weight:900;text-transform:uppercase}
+        .ident{font-weight:900;font-size:16px}
+        .logo{border-left:1px solid #d1d5db;display:flex;align-items:center;justify-content:center;padding:5px;font-size:14px;font-weight:900;text-align:center}
+        .logo img{max-width:42mm;max-height:21mm;object-fit:contain}
+        .declaracao{text-align:center;font-size:14px;line-height:1.5;padding:8px 15px 5px}
+        .valor{text-align:center;color:#ef1b1b;font-size:28px;font-weight:950;padding:3px 15px 8px;border-bottom:1px solid #e5e7eb}
+        .referencia{text-align:center;font-size:14px;line-height:1.5;padding:8px 16px;border-bottom:1px solid #e5e7eb}
+        /* Recibos em lote: blocos distribuídos nas duas metades, com valores próximos aos rótulos. */
+        .detalhes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-content:stretch;gap:0;padding:9px 16px;border-bottom:1px solid #e5e7eb}
+        .detail-row{display:flex;justify-content:flex-start;align-items:baseline;font-size:13px;gap:10px;padding:6px 16px}
+        .detail-row span{color:#475569}.detail-row strong{color:#111827;white-space:nowrap}.detail-row.positive strong{color:#15803d}.detail-row.negative strong{color:#b91c1c}
+        @media screen and (max-width:560px){.detalhes{grid-template-columns:minmax(0,1fr);justify-content:start}}
+        .rodape{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #e5e7eb;font-size:13px}.rodape span{padding:7px 12px}.rodape span+span{border-left:1px solid #e5e7eb}
+        .assinatura{display:flex;align-items:flex-end;gap:8px;padding:13px 18px 8px;min-height:21mm;font-size:13px}.assinatura .linha{flex:1;min-width:40mm;border-bottom:1px solid #111827;height:12px}.assinatura b:last-child{text-transform:uppercase;font-weight:800}.assinatura b{white-space:nowrap}
+        /* Divisórias contínuas no centro da grade, sem corredor vazio entre as colunas. */
+        .detalhes .detail-row:only-child{grid-column:1 / -1}
+        .detalhes .detail-row:not(:nth-last-child(-n+2)){border-bottom:1px solid #e5e7eb}
+        .detalhes .detail-row:nth-child(odd):not(:last-child){border-right:1px solid #e5e7eb}
+        /* Uma folha por grupo; compactação exclusiva dos grupos com três recibos. */
+        .pagina-recibos{break-inside:avoid;page-break-inside:avoid}
+        .pagina-recibos:not(:last-child){break-after:page;page-break-after:always}
+        .pagina-recibos .recibo-lote:last-child{margin-bottom:0}
+        .tres-recibos .recibo-lote{min-height:0;margin-bottom:4mm}
+        .tres-recibos .recibo-lote:last-child{margin-bottom:0}
+        .tres-recibos header{min-height:19mm;grid-template-columns:1fr 42mm}
+        .tres-recibos header>div:first-child{padding:4px 10px;gap:3px;font-size:16px}
+        .tres-recibos .ident{font-size:14px}
+        .tres-recibos .logo{padding:3px}
+        .tres-recibos .logo img{max-width:37mm;max-height:15mm}
+        .tres-recibos .declaracao{font-size:13px;line-height:1.3;padding:5px 12px 3px}
+        .tres-recibos .valor{font-size:25px;padding:2px 12px 5px}
+        .tres-recibos .referencia{font-size:13px;line-height:1.3;padding:5px 12px}
+        .tres-recibos .detalhes{gap:0;padding:5px 16px}
+        .tres-recibos .detail-row{font-size:12px;padding:3px 16px}
+        .tres-recibos .rodape{font-size:12px}
+        .tres-recibos .rodape span{padding:4px 10px}
+        .tres-recibos .assinatura{min-height:15mm;padding:7px 14px 5px;font-size:12px}
+        @media screen and (max-width:560px){
+            .detalhes .detail-row:nth-child(n){border-right:0;border-bottom:1px solid #e5e7eb}
+            .detalhes .detail-row:last-child{border-bottom:0}
+        }
+        @media print{.recibo-lote{margin-left:0;margin-right:0}}
+    </style></head><body>${paginas.join('')}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));<\/script></body></html>`;
     if (window.api?.imprimirHTML) { await window.api.imprimirHTML(html); return; }
     const janela = window.open('','_blank');
     if (!janela) { alert('Não foi possível abrir a impressão.'); return; }
@@ -2101,16 +2222,10 @@ async function () {
         return;
     }
 
-    if (
-        !competenciaISO
-    ) {
-
-        alert(
-            'Selecione a competência.'
-        );
-
-        return;
-    }
+    const servicoInicio = document.getElementById('recibo-funcionario-servicoInicio')?.value || '';
+    const servicoFim = document.getElementById('recibo-funcionario-servicoFim')?.value || '';
+    const erroPeriodo = erroPeriodoReciboFuncionario(tipo, competenciaISO, servicoInicio, servicoFim);
+    if (erroPeriodo) { alert(erroPeriodo); return; }
 
     if (
         !dataRecebimento
@@ -2149,6 +2264,7 @@ async function () {
 
     const dados =
         calcularDadosReciboFuncionario();
+    Object.assign(dados, {servicoInicio, servicoFim, mesDesconto:competenciaISO});
 
     if (
         tipo ===
@@ -2253,6 +2369,8 @@ async function () {
             competenciaISO
         );
 
+    const periodo = periodoDocumentoReciboFuncionario(dados, competencia);
+
     const valorTotal =
         formatarMoeda(
             dados.total
@@ -2330,7 +2448,7 @@ async function () {
         .receipt{
             width:190mm;
             max-width:100%;
-            min-height:92mm;
+            min-height:100mm;
             margin:0 auto;
             border:1.5px solid #9ca3af;
             background:#fff;
@@ -2355,14 +2473,14 @@ async function () {
         }
 
         .receipt-number{
-            font-size:14px;
+            font-size:16px;
             font-weight:900;
             color:#111827;
         }
 
         .receipt-type{
             margin-top:5px;
-            font-size:15px;
+            font-size:18px;
             font-weight:900;
             text-transform:uppercase;
         }
@@ -2383,14 +2501,14 @@ async function () {
 
         .empresa-fallback{
             text-align:center;
-            font-size:12px;
+            font-size:14px;
             font-weight:900;
         }
 
         .statement{
             padding:8px 15px 5px;
             text-align:center;
-            font-size:12px;
+            font-size:14px;
             line-height:1.5;
         }
 
@@ -2398,7 +2516,7 @@ async function () {
             padding:3px 15px 8px;
             text-align:center;
             color:#ef1b1b;
-            font-size:24px;
+            font-size:28px;
             font-weight:950;
             border-bottom:1px solid #e5e7eb;
         }
@@ -2406,26 +2524,42 @@ async function () {
         .reference{
             padding:8px 16px;
             text-align:center;
-            font-size:11.5px;
+            font-size:14px;
             line-height:1.5;
             border-bottom:1px solid #e5e7eb;
         }
 
+        /* Recibo individual: distribui os blocos nas duas metades, mantendo valores próximos aos rótulos. */
         .details{
             display:grid;
             grid-template-columns:
                 repeat(2,minmax(0,1fr));
-            gap:4px 12px;
-            padding:7px 16px;
+            justify-content:stretch;
+            gap:0;
+            padding:9px 16px;
             border-bottom:1px solid #e5e7eb;
         }
 
         .detail-row{
             display:flex;
-            justify-content:space-between;
-            gap:12px;
-            padding:3px 0;
-            font-size:10px;
+            justify-content:flex-start;
+            align-items:baseline;
+            gap:10px;
+            padding:6px 16px;
+            font-size:13px;
+        }
+
+        /* Divisórias contínuas no centro da grade, sem corredor vazio entre as colunas. */
+        .details .detail-row:only-child{grid-column:1 / -1}
+        .details .detail-row:not(:nth-last-child(-n+2)){
+            border-bottom:1px solid #e5e7eb;
+        }
+        .details .detail-row:nth-child(odd):not(:last-child){
+            border-right:1px solid #e5e7eb;
+        }
+        @media screen and (max-width:560px){
+            .details .detail-row:nth-child(n){border-right:0;border-bottom:1px solid #e5e7eb}
+            .details .detail-row:last-child{border-bottom:0}
         }
 
         .detail-row span{
@@ -2455,8 +2589,8 @@ async function () {
         }
 
         .footer-cell{
-            padding:5px 12px;
-            font-size:10.5px;
+            padding:7px 12px;
+            font-size:13px;
         }
 
         .footer-cell + .footer-cell{
@@ -2473,8 +2607,8 @@ async function () {
             display:flex;
             align-items:flex-end;
             gap:8px;
-            min-height:18mm;
-            font-size:10.5px;
+            min-height:21mm;
+            font-size:13px;
         }
 
         .signature-label{
@@ -2493,6 +2627,10 @@ async function () {
             white-space:nowrap;
             font-weight:800;
             text-transform:uppercase;
+        }
+
+        @media screen and (max-width:560px){
+            .details{grid-template-columns:minmax(0,1fr);justify-content:start;}
         }
 
         @media print{
@@ -2597,12 +2735,10 @@ async function () {
             <div class="footer-cell">
 
                 <span class="footer-label">
-                    Competência:
+                    ${escaparHTMLFuncionario(periodo.rotulo)}:
                 </span>
 
-                ${escaparHTMLFuncionario(
-                    competencia
-                )}
+                ${escaparHTMLFuncionario(periodo.valor)}
 
             </div>
 
@@ -2864,6 +3000,7 @@ function (
 ) {
 
     window.abaFuncionariosAtual =
+        aba === 'comissionados' ? 'comissionados' :
         aba ===
             'desligados'
             ?
@@ -2974,7 +3111,100 @@ function ordenarFuncionariosPorNome(
     horizontal.
 */
 
+/* Cadastro de comissionados: separado dos funcionários e vinculado por ID. */
+function listaComissionadosRH(){
+    if(!Array.isArray(db.comissionados)) db.comissionados=[];
+    return db.comissionados;
+}
+// Cadastro: telefone e chave PIX são textos opcionais, inclusive para registros antigos.
+window.abrirComissionadoRH=function(id){
+    const atual=listaComissionadosRH().find(c=>c.id===id);
+    if(id && !atual) return;
+    configModal({
+        title:atual?'Editar Comissionado':'Novo Comissionado',
+        size:'medium',
+        confirmText:'Salvar',
+        body:`<div style="display:grid;gap:14px">
+            <div><label>Nome *</label><input id="rh-comissionado-nome" value="${escaparHTMLFuncionario(atual?.nome||'')}"></div>
+            <div><label>Telefone</label><input type="tel" id="rh-comissionado-telefone" value="${escaparHTMLFuncionario(atual?.telefone||'')}" placeholder="(00) 00000-0000"></div>
+            <div><label>Chave PIX</label><input type="text" id="rh-comissionado-pix" value="${escaparHTMLFuncionario(atual?.pix||'')}" placeholder="Informe a chave PIX"></div>
+        </div>`,
+        onConfirm:async function(){
+            const nome=document.getElementById('rh-comissionado-nome').value.trim();
+            const telefone=document.getElementById('rh-comissionado-telefone').value.trim();
+            const pix=document.getElementById('rh-comissionado-pix').value.trim();
+            if(!nome){alert('Informe o nome.');return;}
+            if(listaComissionadosRH().some(c=>c.id!==id&&c.nome.toLocaleLowerCase('pt-BR')===nome.toLocaleLowerCase('pt-BR'))){alert('Nome já cadastrado.');return;}
+            if(atual) Object.assign(atual,{nome,telefone,pix});
+            else listaComissionadosRH().push({id:globalThis.crypto?.randomUUID?.()||('COM-'+Date.now()+'-'+Math.random().toString(36).slice(2)),nome,telefone,pix,ativo:true});
+            await save();closeModal();navigate('funcionarios',false);
+        }
+    });
+};
+// Visualização somente para leitura, sem alterar o cadastro.
+window.visualizarComissionadoRH=function(id){
+    const c=listaComissionadosRH().find(x=>x.id===id);
+    if(!c)return;
+    const campo=(rotulo,valor)=>`<div><label>${rotulo}</label><input readonly value="${escaparHTMLFuncionario(valor||'Não informado')}"></div>`;
+    configModal({
+        title:'Visualizar Comissionado',size:'medium',confirmText:'Fechar',
+        body:`<div style="display:grid;gap:12px">
+            ${campo('Nome',c.nome)}
+            ${campo('Telefone',c.telefone)}
+            ${campo('Chave PIX',c.pix)}
+            ${campo('Situação',c.ativo===false?'Inativo':'Ativo')}
+        </div>`,
+        onConfirm:()=>closeModal()
+    });
+};
+// Não exclui cadastros vinculados ao financeiro: inativação preserva o histórico.
+window.excluirComissionadoRH=async function(id){
+    const lista=listaComissionadosRH();
+    const c=lista.find(x=>x.id===id);
+    if(!c)return;
+    const vinculado=()=> (db.financeiro||[]).some(l=>String(l.comissionadoId||'')===String(id));
+    if(vinculado()){
+        alert('Este comissionado possui lançamentos vinculados. Utilize Inativar para preservar o histórico.');
+        return;
+    }
+    if(!confirm('Excluir definitivamente o cadastro de '+c.nome+'?'))return;
+    if(vinculado())return;
+    db.comissionados=listaComissionadosRH().filter(x=>x.id!==id);
+    await save();navigate('funcionarios',false);
+};
+window.alternarSituacaoComissionadoRH=async function(id){
+    const c=listaComissionadosRH().find(x=>x.id===id);if(!c)return;
+    if(!confirm(c.ativo===false?'Reativar comissionado?':'Inativar comissionado?'))return;
+    c.ativo=c.ativo===false;await save();navigate('funcionarios',false);
+};
+function renderComissionadosRH(){
+    const lista=[...listaComissionadosRH()].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
+    return `<div style="display:flex;flex-direction:column;gap:20px">
+        <div class="content-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap"><h1 style="font-size:28px;margin-bottom:5px">👷 Funcionários</h1><button class="btn-action" onclick="abrirComissionadoRH()">+ Novo Comissionado</button></div></div>
+        <div class="content-card"><div style="display:flex;gap:8px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid #e5e7eb">
+        <button type="button" style="border:none;cursor:pointer;padding:9px 16px;border-radius:10px;font-size:12px;font-weight:850;background:#f8fafc;color:#64748b;box-shadow:inset 0 0 0 1px #e2e8f0;" onclick="alterarAbaFuncionarios('ativos')">Ativos</button>
+        <button type="button" style="border:none;cursor:pointer;padding:9px 16px;border-radius:10px;font-size:12px;font-weight:850;background:#f8fafc;color:#64748b;box-shadow:inset 0 0 0 1px #e2e8f0;" onclick="alterarAbaFuncionarios('desligados')">Desligados</button>
+        <button type="button" style="border:none;cursor:pointer;padding:9px 16px;border-radius:10px;font-size:12px;font-weight:850;background:#fee2e2;color:#991b1b;box-shadow:inset 0 0 0 1px #fecaca;" onclick="alterarAbaFuncionarios('comissionados')">Comissionados</button></div>
+        <table style="width:100%">
+            <thead><tr><th>Nome</th><th>Situação</th><th style="text-align:right">Ações</th></tr></thead>
+            <tbody>${lista.map(c=>`
+                <tr>
+                    <td>${escaparHTMLFuncionario(c.nome)}</td>
+                    <td style="color:${c.ativo===false?'#991b1b':'#166534'}">${c.ativo===false?'Inativo':'Ativo'}</td>
+                    <td style="text-align:right">
+                        <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">
+                            <button class="btn-action" style="padding:6px 10px;font-size:12px;border-radius:8px;white-space:nowrap;background:#eff6ff !important;color:#2563eb !important;border:1px solid #bfdbfe !important;box-shadow:none !important;" data-id="${escaparHTMLFuncionario(c.id)}" onclick="visualizarComissionadoRH(this.dataset.id)">👁 Visualizar</button>
+                            <button class="btn-action" style="padding:6px 10px;font-size:12px;border-radius:8px;white-space:nowrap;background:#fef3c7 !important;color:#b45309 !important;border:1px solid #fde68a !important;box-shadow:none !important;" data-id="${escaparHTMLFuncionario(c.id)}" onclick="abrirComissionadoRH(this.dataset.id)">✏ Editar</button>
+                            <button class="btn-action" style="padding:6px 10px;font-size:12px;border-radius:8px;white-space:nowrap;${c.ativo===false?'background:#dcfce7 !important;color:#166534 !important;border:1px solid #bbf7d0 !important':'background:#f1f5f9 !important;color:#475569 !important;border:1px solid #cbd5e1 !important'};box-shadow:none !important;" data-id="${escaparHTMLFuncionario(c.id)}" onclick="alternarSituacaoComissionadoRH(this.dataset.id)">${c.ativo===false?'✓ Reativar':'Inativar'}</button>
+                            <button class="btn-del" style="padding:6px 10px;font-size:12px;border-radius:8px;white-space:nowrap;background:#fee2e2 !important;color:#dc2626 !important;border:1px solid #fecaca !important;box-shadow:none !important;" data-id="${escaparHTMLFuncionario(c.id)}" onclick="excluirComissionadoRH(this.dataset.id)">🗑 Excluir</button>
+                        </div>
+                    </td>
+                </tr>`).join('')||'<tr><td colspan="3">Nenhum comissionado cadastrado.</td></tr>'}
+            </tbody>
+        </table></div></div>`;
+}
 registerPage('funcionarios', function () {
+    if(window.abaFuncionariosAtual==='comissionados') return renderComissionadosRH();
 
     garantirCadastroCargosFuncionario();
     db.funcionarios.forEach(garantirEstruturaFuncionarioRH);
@@ -3212,6 +3442,10 @@ registerPage('funcionarios', function () {
                 </span>
             </button>
 
+            <button type="button" onclick="alterarAbaFuncionarios('comissionados')"
+                style="border:none;cursor:pointer;padding:9px 16px;border-radius:10px;font-size:12px;font-weight:850;background:#f8fafc;color:#64748b;box-shadow:inset 0 0 0 1px #e2e8f0;">
+                Comissionados
+            </button>
         </div>
 
         ${
@@ -5972,7 +6206,10 @@ function dataTrabalhadaNoPontoFuncionario(
         reg.entrada ||
         reg.almocoSaida ||
         reg.almocoVolta ||
-        reg.saida
+        reg.saida ||
+        // Retorno adicional completo também caracteriza dia trabalhado.
+        (reg.entradaExtra && reg.saidaExtra &&
+            (typeof validarTerceiroPeriodoPonto !== 'function' || !validarTerceiroPeriodoPonto(reg)))
     );
 }
 

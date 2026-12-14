@@ -2753,6 +2753,9 @@ const clienteCompleto =
 
     ) || {};
 
+    /* Compactação visual V4: reduz um pouco mais a altura de cada item,
+       afinando espaçamentos e a espessura visual das separações,
+       sem alterar a leitura das descrições nem qualquer funcionalidade. */
     let itensHTML = '';
 
     o.itens.forEach((item,i)=>{
@@ -2762,50 +2765,62 @@ const clienteCompleto =
 <tr>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
+padding:1px 4px;
+border:2px solid #8b8b8b;
 text-align:center;
+vertical-align:middle;
+font-size:12px;
 ">
 ${i+1}
 </td>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
+padding:1px 4px;
+border:2px solid #8b8b8b;
 text-align:center;
+vertical-align:middle;
+font-size:12px;
 ">
 Un.
 </td>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
-line-height:1.8;
+padding:1px 4px;
+border:2px solid #8b8b8b;
+line-height:1.35;
+font-size:12px;
+vertical-align:top;
 ">
 ${(item.produto || '')
 .replace(/\n/g,'<br>')}
 </td>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
+padding:1px 4px;
+border:2px solid #8b8b8b;
 text-align:center;
+vertical-align:middle;
+font-size:12px;
 ">
 ${item.qtd}
 </td>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
+padding:1px 4px;
+border:2px solid #8b8b8b;
 text-align:center;
+vertical-align:middle;
+font-size:12px;
 ">
 ${formatarMoeda(item.valor)}
 </td>
 
 <td style="
-padding:15px;
-border:3px solid #8b8b8b;
+padding:1px 4px;
+border:2px solid #8b8b8b;
 text-align:center;
+vertical-align:middle;
+font-size:12px;
 font-weight:bold;
 ">
 ${formatarMoeda(item.total)}
@@ -2835,7 +2850,7 @@ ${formatarMoeda(item.total)}
 <div
 id="print-orcamento"
 style="
-background:#f4f4f4;
+background:#fff;
 padding:0;
 font-family:Arial,sans-serif;
 color:#000;
@@ -2847,7 +2862,7 @@ width:100%;
 <div style="
 background:#2f2a2c;
 color:#fff;
-padding:20px 30px;
+padding:16px 30px;
 display:flex;
 justify-content:space-between;
 align-items:center;
@@ -2859,8 +2874,8 @@ align-items:center;
 src="${logoPath}"
 
 style="
-max-width:220px;
-max-height:120px;
+max-width:200px;
+max-height:110px;
 object-fit:contain;
 ">
 
@@ -2868,7 +2883,7 @@ object-fit:contain;
 
 <div style="
 text-align:right;
-line-height:1.8;
+line-height:1.6;
 font-size:14px;
 ">
 
@@ -2897,90 +2912,63 @@ font-size:14px;
 </div>
 
 <!-- CLIENTE -->
+<!-- V7: fundo branco e recuos laterais zerados para alinhar os
+     quadros, a tabela e o rodapé às bordas externas do topo.
+     Cliente e A/C usam a mesma coluna de rótulos e um intervalo
+     vertical próprio, sem alterar os dados ou o cabeçalho. -->
+<!-- V3: reduz altura dos dados, títulos, total e rodapé.
+     O topo institucional permanece integralmente preservado. -->
+<!-- Compactação abaixo do cabeçalho: reduz margens e preenchimentos,
+     preservando o logotipo, as cores e a disposição original. -->
 
 <div style="
 display:grid;
-grid-template-columns:2fr 1fr;
-gap:15px;
-padding:15px;
+grid-template-columns:minmax(0,2fr) minmax(0,1fr);
+gap:8px;
+padding:6px 0 4px 0;
+align-items:stretch;
 ">
 
 <div style="
-border:4px solid #8b8b8b;
+border:2px solid #8b8b8b;
 background:#fff;
-padding:15px;
+padding:6px 10px;
+display:flex;
+flex-direction:column;
+justify-content:center;
+gap:4px;
 ">
 
-<table style="
+<div class="orc-dados-cliente" style="
 width:100%;
-font-size:15px;
+font-size:12px;
+line-height:1.35;
+display:grid;
+gap:6px;
 ">
 
-<tr>
+<div style="display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:baseline;">
+<div style="font-weight:bold;">CLIENTE:</div>
+<div style="overflow-wrap:anywhere;">${nomeExibicaoClienteDominus(o.cliente) || '-'}</div>
+</div>
 
-<td style="
-font-weight:bold;
-width:150px;
-">
-CLIENTE:
-</td>
+<div style="display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:baseline;">
+<div style="font-weight:bold;">A/C:</div>
+<div style="overflow-wrap:anywhere;">${o.ac || '-'}</div>
+</div>
 
-<td>
-${nomeExibicaoClienteDominus(o.cliente) || '-'}
-</td>
+<!-- Telefone e e-mail do cliente permanecem no cadastro e na edição.
+     Não são exibidos no documento comercial enviado ao cliente. -->
 
-</tr>
-
-<tr>
-
-<td style="
-font-weight:bold;
-">
-A/C:
-</td>
-
-<td>
-${o.ac || '-'}
-</td>
-
-</tr>
-
-<tr>
-
-<td style="
-font-weight:bold;
-">
-FONE:
-</td>
-
-<td>
-${o.telefone || '-'}
-</td>
-
-</tr>
-
-<tr>
-
-<td style="
-font-weight:bold;
-">
-E-MAIL:
-</td>
-
-<td>
-${o.email || '-'}
-</td>
-
-</tr>
-
-</table>
+</div>
 
 </div>
 
 <!-- ORÇAMENTO -->
+<!-- V9: número ao lado do título, na mesma faixa cinza. -->
 
 <div style="
-border:4px solid #8b8b8b;
+border:2px solid #8b8b8b;
 background:#fff;
 ">
 
@@ -2988,33 +2976,30 @@ background:#fff;
 background:#8b8b8b;
 color:#fff;
 text-align:center;
-font-size:28px;
+font-size:17px;
 font-weight:bold;
-padding:10px;
+padding:4px 6px;
+display:flex;
+align-items:center;
+justify-content:center;
+gap:8px;
+line-height:1.15;
 ">
 
-ORÇAMENTO
+<span>ORÇAMENTO</span>
+<span style="font-size:20px;white-space:nowrap;">${o.codigo}</span>
 
 </div>
 
 <div style="
-padding:15px;
+padding:3px 5px;
 text-align:right;
 ">
 
 <div style="
-font-size:38px;
-font-weight:bold;
-color:#666;
-">
-
-${o.codigo}
-
-</div>
-
-<div style="
-margin-top:10px;
-font-size:14px;
+margin-top:0;
+font-size:12px;
+line-height:1.15;
 ">
 
 <strong>
@@ -3026,8 +3011,9 @@ ${formatarDataBR(o.data)}
 </div>
 
 <div style="
-margin-top:5px;
-font-size:14px;
+margin-top:0;
+font-size:12px;
+line-height:1.15;
 ">
 
 <strong>
@@ -3051,14 +3037,17 @@ o.validade
 </div>
 
 <!-- TABELA -->
+<!-- V8: faixa dos titulos mais baixa, sem alterar as linhas dos itens. -->
+<!-- V9: aumento discreto da fonte dos títulos para melhorar a leitura. -->
 
 <div style="
-padding:0 15px 15px 15px;
+padding:0 0 4px 0;
 ">
 
 <table style="
 width:100%;
 border-collapse:collapse;
+margin:0;
 background:#fff;
 ">
 
@@ -3066,52 +3055,76 @@ background:#fff;
 
 <tr style="
 background:#8b8b8b;
-font-size:14px;
+font-size:11px;
 ">
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 Item
 </th>
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 Un.
 </th>
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 Descrição
 </th>
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 Qntd.
 </th>
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 R$ Unitário
 </th>
 
 <th style="
-padding:10px;
-border:3px solid #8b8b8b;
+padding:1px 3px;
+border:1px solid #8b8b8b;
+font-size:11px;
+line-height:1.15;
+white-space:nowrap;
+height:auto;
 color:#fff;
 ">
 R$ Total
@@ -3135,9 +3148,9 @@ Number(o.desconto || 0) > 0
 `
 <div style="
 background:#fff;
-border-left:3px solid #8b8b8b;
-border-right:3px solid #8b8b8b;
-padding:10px 20px;
+border-left:2px solid #8b8b8b;
+border-right:2px solid #8b8b8b;
+padding:2px 8px;
 text-align:right;
 font-size:16px;
 line-height:1.8;
@@ -3163,8 +3176,8 @@ ${formatarMoeda(
 background:#8b8b8b;
 color:#fff;
 text-align:right;
-padding:10px 20px;
-font-size:30px;
+padding:2px 8px;
+font-size:20px;
 font-weight:bold;
 ">
 
@@ -3178,8 +3191,8 @@ VALOR FINAL: ${formatarMoeda(o.total)}
 background:#8b8b8b;
 color:#fff;
 text-align:right;
-padding:10px 20px;
-font-size:36px;
+padding:2px 8px;
+font-size:21px;
 font-weight:bold;
 ">
 
@@ -3194,15 +3207,15 @@ ${formatarMoeda(o.total)}
 <!-- RODAPÉ -->
 
 <div style="
-padding:0 15px 20px 15px;
+padding:0 0 4px 0;
 ">
 
 <div style="
 border:4px solid #8b8b8b;
 background:#fff;
-padding:20px;
-line-height:2;
-font-size:15px;
+padding:3px 6px;
+line-height:1.35;
+font-size:12px;
 ">
 
 <div>
@@ -3233,7 +3246,7 @@ Aprovação de Orçamento:
 </strong>
 
 O orçamento só poderá ser produzido
-após aprovação formal via e-mail.
+após aprovação formal.
 
 </div>
 
@@ -3250,22 +3263,15 @@ caso necessário.
 Observação:
 </strong>
 
-${o.observacoes || 'Sem observações'}
+<!-- Observações: preserva as quebras digitadas com Enter, sem alterar o texto salvo. -->
+<span style="white-space:pre-wrap;overflow-wrap:anywhere;">${String(o.observacoes || 'Sem observações')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')}</span>
 
 </div>
 
-<div style="
-text-align:center;
-color:#d60000;
-font-size:15px;
-font-weight:bold;
-margin-top:5px;
-">
 
-NÃO ACEITAMOS PAGAMENTOS
-COM CHEQUES
-
-</div>
 
 </div>
 

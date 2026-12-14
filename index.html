@@ -169,6 +169,21 @@ if(
             📦 Estoque
         </div>
 
+        <!-- Controle de veículos: gestão mensal e documentação. -->
+        <div class="nav-item" onclick="navigate('veiculos')">
+            🚘 Controle de veículos
+        </div>
+
+        <!-- Controle de obras: registro de materiais utilizados. -->
+        <div class="nav-item" onclick="navigate('obras')">
+            🚧 Controle de obras
+        </div>
+
+        <!-- Viagens: controle operacional independente do Financeiro. -->
+        <div class="nav-item" onclick="navigate('viagens')">
+            🚐 Viagens
+        </div>
+
         <!-- ===================================================== -->
         <!-- COMERCIAL                                             -->
         <!-- ===================================================== -->
@@ -443,6 +458,11 @@ if(
 <script src="js/recibos.js?v=20260916-ordem"></script>
 
 <script src="js/relatorios.js"></script>
+
+<!-- Controle independente de viagens e despesas. -->
+<script src="js/viagens.js"></script>
+<script src="js/obras.js"></script>
+<script src="js/veiculos.js"></script>
 
 <script src="js/backup.js"></script>
 

@@ -2634,7 +2634,59 @@ function minutosNoturnosIntervaloPonto(inicio, fim, regras) {
 /* Calcula jornada total e minutos noturnos. */
 /* --------------------------------------------------------- */
 
+/*
+    TERCEIRO PERÍODO OPCIONAL
+    A jornada original permanece intacta. O retorno adicional é somado
+    somente quando há um par completo e cronologicamente válido.
+    A saída após meia-noite pertence à jornada iniciada na data do registro.
+    Uma marcação incompleta pode ser salva, mas impede o fechamento do mês.
+*/
+function validarTerceiroPeriodoPonto(reg) {
+    const inicio = minutosHoraPonto(reg.entradaExtra);
+    const fim = minutosHoraPonto(reg.saidaExtra);
+    if (inicio === null && fim === null) return '';
+    if (inicio === null || fim === null) return 'Preencha a entrada e a saída adicionais.';
+    const duracao = minutosEntrePonto(inicio, fim);
+    if (duracao <= 0 || duracao > 900) return 'Confira a duração do período adicional.';
+
+    // Confere os períodos anteriores na mesma linha do tempo, inclusive
+    // quando a saída de um período anterior atravessa a meia-noite.
+    const anteriores = [
+        [reg.entrada, reg.almocoSaida],
+        [reg.almocoVolta, reg.saida]
+    ];
+    if (!reg.almocoSaida && !reg.almocoVolta) {
+        anteriores.splice(0, 2, [reg.entrada, reg.saida]);
+    }
+    let ultimoFim = -1;
+    for (const [a, b] of anteriores) {
+        const i = minutosHoraPonto(a);
+        const f = minutosHoraPonto(b);
+        if (i === null || f === null) continue;
+        const fimAjustado = i + minutosEntrePonto(i, f);
+        ultimoFim = Math.max(ultimoFim, fimAjustado);
+    }
+    if (inicio < ultimoFim) return 'A entrada adicional deve ser posterior à jornada anterior.';
+    return '';
+}
+
 function minutosTrabalhadosENoturnosPonto(reg, exigirQuatroMarcacoes, regras) {
+    const base = minutosTrabalhadosENoturnosBasePonto(reg, exigirQuatroMarcacoes, regras);
+    if (!reg.entradaExtra && !reg.saidaExtra) return base;
+    if (validarTerceiroPeriodoPonto(reg)) return base;
+    const inicio = minutosHoraPonto(reg.entradaExtra);
+    const fim = minutosHoraPonto(reg.saidaExtra);
+    return {
+        ...base,
+        completo: true,
+        vazio: false,
+        minutos: base.minutos + minutosEntrePonto(inicio, fim),
+        noturnos: base.noturnos + minutosNoturnosIntervaloPonto(inicio, fim, regras)
+    };
+}
+
+/* Apuração original dos dois períodos, preservada para compatibilidade. */
+function minutosTrabalhadosENoturnosBasePonto(reg, exigirQuatroMarcacoes, regras) {
     const entrada = minutosHoraPonto(reg.entrada);
     const almocoSaida = minutosHoraPonto(reg.almocoSaida);
     const almocoVolta = minutosHoraPonto(reg.almocoVolta);
@@ -3323,6 +3375,33 @@ function calcularDSRPerdidosMesPonto(func, ano, mesZero) {
 /* Consolida atrasos, extras, faltas e valores do mês. */
 /* --------------------------------------------------------- */
 
+/* Jornada contratual usada exclusivamente para informar a duração das faltas. */
+function jornadaPadraoMinutosPonto(func) {
+    return minutosEntrePonto(
+        minutosHoraPonto(func.horarios?.entrada || '07:45'),
+        minutosHoraPonto(func.horarios?.almocoSaida || '12:00')
+    ) + minutosEntrePonto(
+        minutosHoraPonto(func.horarios?.almocoVolta || '13:30'),
+        minutosHoraPonto(func.horarios?.saida || '18:00')
+    );
+}
+
+/* Fechamentos antigos não guardavam horas de falta: mantemos os dias
+   congelados, sem inventar a jornada histórica a partir do cadastro atual. */
+function textoFaltasResumoPonto(resumo) {
+    const horas = resumo.horas || {};
+    const faltas = resumo.faltas || {};
+    const injustificadas = faltas.injustificadas || 0;
+    const justificadas = faltas.justificadas || 0;
+    const injust = horas.faltaMinutos == null && injustificadas
+        ? `${injustificadas} dia(s)`
+        : `${formatarMinutosPonto(horas.faltaMinutos || 0)} h (${injustificadas} dia(s))`;
+    const just = horas.faltaJustificadaMinutos == null && justificadas
+        ? `${justificadas} dia(s)`
+        : `${formatarMinutosPonto(horas.faltaJustificadaMinutos || 0)} h (${justificadas} dia(s))`;
+    return `Injustificadas: ${injust} • Justificadas: ${just}`;
+}
+
 function calcularResumoMesPonto(func, ano, mesZero) {
     garantirEstruturaPonto(func);
 
@@ -3349,6 +3428,10 @@ function calcularResumoMesPonto(func, ano, mesZero) {
 
     let faltasInjustificadas = 0;
     let faltasJustificadas = 0;
+    // Faltas em minutos de jornada contratual, sem confundir DSR com horas.
+    let faltaMinutos = 0;
+    let faltaJustificadaMinutos = 0;
+    const jornadaFalta = jornadaPadraoMinutosPonto(func);
 
     const detalhesDias = [];
 
@@ -3380,8 +3463,10 @@ function calcularResumoMesPonto(func, ano, mesZero) {
         } else if (reg.falta) {
             if (reg.faltaJustificada === true) {
                 faltasJustificadas++;
+                if (calc?.diaUtilNormal) faltaJustificadaMinutos += jornadaFalta;
             } else {
                 faltasInjustificadas++;
+                if (calc?.diaUtilNormal) faltaMinutos += jornadaFalta;
             }
         } else if (calc) {
             totalAtraso += numeroPonto(calc.atrasoMinutos);
@@ -3404,6 +3489,8 @@ function calcularResumoMesPonto(func, ano, mesZero) {
             almocoSaida: reg.almocoSaida || '',
             almocoVolta: reg.almocoVolta || '',
             saida: reg.saida || '',
+            entradaExtra: reg.entradaExtra || '',
+            saidaExtra: reg.saidaExtra || '',
             atraso: reg.atraso || '-',
             extra: reg.extra || '-',
             falta: reg.falta === true,
@@ -3435,6 +3522,8 @@ function calcularResumoMesPonto(func, ano, mesZero) {
 
         horas: {
             atrasoMinutos: Math.round(totalAtraso),
+            faltaMinutos,
+            faltaJustificadaMinutos,
             extra50Minutos: Math.round(totalExtra50),
             extra100Minutos: Math.round(totalExtra100),
             extraTotalMinutos: Math.round(totalExtraGeral),
@@ -3671,6 +3760,7 @@ window.abrirPontoFuncionario = function (idx) {
                     <th>Saída Almoço</th>
                     <th>Volta Almoço</th>
                     <th>Saída</th>
+                    <th>Retorno adicional</th>
                     <th>Atraso</th>
                     <th>Extra</th>
                     <th>Falta</th>
@@ -3714,7 +3804,7 @@ window.abrirPontoFuncionario = function (idx) {
         const feriado = feriadoDaDataPonto(func, data);
         const ferias = feriasDaDataPonto(func, data);
 
-        const baseTab = ((dia - 1) * 4);
+        const baseTab = ((dia - 1) * 6);
 
         let fundo = '';
 
@@ -3788,6 +3878,28 @@ window.abrirPontoFuncionario = function (idx) {
             onchange="
                 salvarPonto(${idx}, '${data}', 'saida', this.value);
             ">
+    </td>
+
+    <!-- Terceiro período: campos recolhidos até o usuário solicitar o retorno. -->
+    <td style="min-width:120px;">
+        ${mesFechado || reg.falta || ferias
+            ? `<span>${escaparHTMLPonto(reg.entradaExtra || '-')} / ${escaparHTMLPonto(reg.saidaExtra || '-')}</span>`
+            : `<details ${reg.entradaExtra || reg.saidaExtra ? 'open' : ''}>
+                <summary style="cursor:pointer;color:#2563eb;font-size:11px;font-weight:700;">+ Entrada / saída</summary>
+                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
+                    <label style="font-size:10px;">Entrada<br><input type="time" tabindex="${baseTab + 5}"
+                        style="width:95px;padding:4px;font-size:12px;"
+                        value="${escaparHTMLPonto(reg.entradaExtra || '')}"
+                        onchange="salvarPonto(${idx}, '${data}', 'entradaExtra', this.value)"></label>
+                    <label style="font-size:10px;">Saída<br><input type="time" tabindex="${baseTab + 6}"
+                        style="width:95px;padding:4px;font-size:12px;"
+                        value="${escaparHTMLPonto(reg.saidaExtra || '')}"
+                        onchange="salvarPonto(${idx}, '${data}', 'saidaExtra', this.value)"></label>
+                </div>
+            </details>`}
+        <div id="ponto-periodo-extra-aviso-${idx}-${data}" style="font-size:10px;color:#b91c1c;max-width:180px;">
+            ${escaparHTMLPonto(validarTerceiroPeriodoPonto(reg))}
+        </div>
     </td>
 
     <td
@@ -3924,7 +4036,7 @@ window.abrirPontoFuncionario = function (idx) {
             )}</textarea>
     </div>
 
-    <!-- RESUMO FINANCEIRO PRINCIPAL - SOMENTE VALORES -->
+    <!-- RESUMO FINANCEIRO PRINCIPAL - VALORES E HORAS NA TELA -->
 
     <div style="
         display:grid;
@@ -3952,6 +4064,7 @@ window.abrirPontoFuncionario = function (idx) {
                 ">
                 ${formatarMoedaPonto(valores.descontoAtrasos)}
             </div>
+            <div id="ponto-resumo-horas-atrasos-${idx}" style="font-size:14px;font-weight:700;margin-top:6px;">${formatarMinutosPonto(resumoAtual.horas?.atrasoMinutos) + " h de atraso"}</div>
         </div>
 
         <div class="content-card">
@@ -3974,6 +4087,7 @@ window.abrirPontoFuncionario = function (idx) {
                 ">
                 ${formatarMoedaPonto(valores.descontoFaltasTotal)}
             </div>
+            <div id="ponto-resumo-horas-faltas-${idx}" style="font-size:14px;font-weight:700;margin-top:6px;">${textoFaltasResumoPonto(resumoAtual)}</div>
 
             <div style="
                 font-size:11px;
@@ -4004,6 +4118,7 @@ window.abrirPontoFuncionario = function (idx) {
                 ">
                 ${formatarMoedaPonto(valores.extrasPagar)}
             </div>
+            <div id="ponto-resumo-horas-extras-${idx}" style="font-size:14px;font-weight:700;margin-top:6px;">${formatarMinutosPonto(resumoAtual.horas?.extraTotalMinutos) + " h extras"}</div>
 
             <div style="
                 font-size:11px;
@@ -4111,6 +4226,9 @@ function atualizarCalculoPontoNaTela(
         e a sequência de digitação dos horários.
     */
 
+    const avisoExtra = document.getElementById(`ponto-periodo-extra-aviso-${idx}-${data}`);
+    if (avisoExtra) avisoExtra.textContent = validarTerceiroPeriodoPonto(reg);
+
     const atrasoEl =
         document.getElementById(
             `ponto-atraso-${idx}-${data}`
@@ -4193,6 +4311,17 @@ function atualizarCalculoPontoNaTela(
             mesZero
         );
 
+    // Atualiza também as quantidades, sem perder o foco do campo digitado.
+    const totaisHoras = {
+        atrasos: formatarMinutosPonto(resumo.horas?.atrasoMinutos) + ' h de atraso',
+        faltas: textoFaltasResumoPonto(resumo),
+        extras: formatarMinutosPonto(resumo.horas?.extraTotalMinutos) + ' h extras'
+    };
+    Object.entries(totaisHoras).forEach(([chave, texto]) => {
+        const el = document.getElementById(`ponto-resumo-horas-${chave}-${idx}`);
+        if (el) el.textContent = texto;
+    });
+
     const atrasoResumoEl =
         document.getElementById(
             `ponto-resumo-atrasos-${idx}`
@@ -4240,6 +4369,8 @@ window.salvarPonto = async function (idx, data, campo, valor) {
     const func = db.funcionarios[idx];
 
     garantirEstruturaPonto(func);
+    // Proteção também no salvamento, não apenas nos campos desabilitados.
+    if (func.mesesFechados[String(data).slice(0, 7)] || feriasDaDataPonto(func, data)) return;
 
     let reg = func.ponto.find(ponto => ponto.data === data);
 
@@ -4261,6 +4392,7 @@ window.salvarPonto = async function (idx, data, campo, valor) {
         func.ponto.push(reg);
     }
 
+    if (reg.falta) return;
     reg[campo] = valor;
 
     calcularPontoDia(
@@ -4330,6 +4462,8 @@ window.toggleFalta = function (idx, data) {
         reg.almocoSaida = '';
         reg.almocoVolta = '';
         reg.saida = '';
+        reg.entradaExtra = '';
+        reg.saidaExtra = '';
         reg.atraso = '-';
         reg.extra = '-';
         reg.saldoMinutos = 0;
@@ -4603,6 +4737,15 @@ window.fecharMes = async function (idx, mesKey) {
     const ano = Number(anoTexto);
     const mesZero = Number(mesTexto) - 1;
 
+    // Não congela uma competência com retorno adicional incompleto/inválido.
+    const pendenciaExtra = func.ponto.find(reg =>
+        String(reg.data).startsWith(mesKey + '-') && !reg.falta &&
+        validarTerceiroPeriodoPonto(reg)
+    );
+    if (pendenciaExtra) {
+        alert('Confira o retorno adicional de ' + pendenciaExtra.data + ': ' + validarTerceiroPeriodoPonto(pendenciaExtra));
+        return;
+    }
     const resumo = calcularResumoMesPonto(func, ano, mesZero);
 
     func.mesesFechados[mesKey] = true;
@@ -4996,32 +5139,35 @@ window.exportarPontoPDF = async function (idx) {
             data,
 
             entrada:
-                textoMarcacaoEspecial
-                ||
                 reg.entrada
+                ||
+                textoMarcacaoEspecial
                 ||
                 '-',
 
             almocoSaida:
-                textoMarcacaoEspecial
-                ||
                 reg.almocoSaida
+                ||
+                textoMarcacaoEspecial
                 ||
                 '-',
 
             almocoVolta:
-                textoMarcacaoEspecial
-                ||
                 reg.almocoVolta
+                ||
+                textoMarcacaoEspecial
                 ||
                 '-',
 
             saida:
-                textoMarcacaoEspecial
-                ||
                 reg.saida
                 ||
+                textoMarcacaoEspecial
+                ||
                 '-',
+
+            entradaExtra: reg.entradaExtra || '-',
+            saidaExtra: reg.saidaExtra || '-',
 
             atraso:
                 reg.atraso
@@ -5068,6 +5214,8 @@ window.exportarPontoPDF = async function (idx) {
             ''
         );
 
+    // Só acrescenta as colunas na impressão se houver retorno no mês.
+    const imprimirRetornoExtra = linhas.some(l => l.entradaExtra !== '-' || l.saidaExtra !== '-');
     const linhasHTML =
         linhas.map(
             linha => {
@@ -5111,6 +5259,10 @@ window.exportarPontoPDF = async function (idx) {
                             )}
                         </td>
 
+                        ${imprimirRetornoExtra ? `
+                        <td>${escaparHTMLPonto(linha.entradaExtra)}</td>
+                        <td>${escaparHTMLPonto(linha.saidaExtra)}</td>
+                        ` : ''}
                         <td>
                             ${escaparHTMLPonto(
                                 linha.atraso
@@ -5178,9 +5330,9 @@ window.exportarPontoPDF = async function (idx) {
 
         .pagina{
             width:210mm;
-            height:297mm;
-            max-height:297mm;
-            overflow:hidden;
+            min-height:297mm;
+            height:auto;
+            overflow:visible;
             margin:0 auto;
             padding:8mm 9mm 7mm;
             background:#fff;
@@ -5444,12 +5596,15 @@ window.exportarPontoPDF = async function (idx) {
             body{
                 padding:0;
             }
+            /* Evita cortes se houver observações longas ou marcações extras. */
+            thead{display:table-header-group;}
+            tr,.resumo,.assinatura{break-inside:avoid;}
 
             .pagina{
                 width:210mm;
-                height:297mm;
-                max-height:297mm;
-                overflow:hidden;
+                min-height:297mm;
+                height:auto;
+                overflow:visible;
                 margin:0;
                 box-shadow:none;
             }
@@ -5595,6 +5750,7 @@ window.exportarPontoPDF = async function (idx) {
                             Saída
                         </th>
 
+                        ${imprimirRetornoExtra ? '<th>Entrada<br>extra</th><th>Saída<br>extra</th>' : ''}
                         <th>
                             Atraso
                         </th>
@@ -5625,7 +5781,7 @@ window.exportarPontoPDF = async function (idx) {
         <div class="resumo">
 
             <div class="resumo-titulo">
-                Resumo financeiro do ponto
+                Resumo de horas do ponto
             </div>
 
             <div class="resumo-grid">
@@ -5633,13 +5789,11 @@ window.exportarPontoPDF = async function (idx) {
                 <div class="resumo-card">
 
                     <span class="rotulo">
-                        Desconto por atrasos
+                        Total de atrasos
                     </span>
 
                     <strong>
-                        ${formatarMoedaPonto(
-                            resumo.valores.descontoAtrasos
-                        )}
+                        ${formatarMinutosPonto(resumo.horas?.atrasoMinutos) + " h"}
                     </strong>
 
                 </div>
@@ -5647,13 +5801,11 @@ window.exportarPontoPDF = async function (idx) {
                 <div class="resumo-card">
 
                     <span class="rotulo">
-                        Desconto por faltas
+                        Total de faltas
                     </span>
 
                     <strong>
-                        ${formatarMoedaPonto(
-                            resumo.valores.descontoFaltasTotal
-                        )}
+                        ${escaparHTMLPonto(textoFaltasResumoPonto(resumo))}
                     </strong>
 
                 </div>
@@ -5661,13 +5813,11 @@ window.exportarPontoPDF = async function (idx) {
                 <div class="resumo-card">
 
                     <span class="rotulo">
-                        Horas extras a pagar
+                        Total de horas extras
                     </span>
 
                     <strong>
-                        ${formatarMoedaPonto(
-                            resumo.valores.extrasPagar
-                        )}
+                        ${formatarMinutosPonto(resumo.horas?.extraTotalMinutos) + " h"}
                     </strong>
 
                 </div>
@@ -5675,8 +5825,10 @@ window.exportarPontoPDF = async function (idx) {
             </div>
 
             <div class="resumo-nota">
-                Faltas incluem DSR quando aplicável.
-                Extras incluem adicionais noturnos apurados.
+                DSR perdido: ${numeroPonto(resumo.faltas?.dsrPerdidos)} dia(s).
+                Extras 50%: ${formatarMinutosPonto(resumo.horas?.extra50Minutos)} h •
+                Extras 100%: ${formatarMinutosPonto(resumo.horas?.extra100Minutos)} h •
+                Período noturno: ${formatarMinutosPonto(resumo.horas?.noturnoMinutos)} h (horas reais).
             </div>
 
         </div>

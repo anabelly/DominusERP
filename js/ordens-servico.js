@@ -2390,31 +2390,33 @@ body {
     </div>
 
     <!-- DADOS GERAIS -->
+    <!-- Layout compacto: cliente e orçamento na primeira linha;
+         emissão, entrega e status na segunda. Apenas impressão. -->
 
     <div style="
         background:#f5f5f5;
-        padding:16px;
-        border-radius:14px;
-        margin-bottom:14px;
+        padding:8px;
+        border-radius:8px;
+        margin-bottom:7px;
     ">
 
         <div style="
-            font-size:18px;
+            font-size:15px;
             font-weight:700;
-            margin-bottom:14px;
+            margin-bottom:7px;
         ">
             Informações Gerais
         </div>
 
         <div style="
             display:grid;
-            grid-template-columns:1fr 1fr;
-            gap:12px 20px;
+            grid-template-columns:1fr 1fr 1fr;
+            gap:4px;
             font-size:13px;
-            line-height:1.5;
+            line-height:1.25;
         ">
 
-            <div>
+            <div style="grid-column:span 2;background:#fff;border:1px solid #d1d5db;border-radius:5px;padding:4px 6px;min-width:0;overflow-wrap:anywhere;">
 
                 <b>
                     Cliente:
@@ -2426,7 +2428,7 @@ body {
 
             </div>
 
-            <div>
+            <div style="background:#fff;border:1px solid #d1d5db;border-radius:5px;padding:4px 6px;min-width:0;overflow-wrap:anywhere;">
 
                 <b>
                     Orçamento:
@@ -2438,7 +2440,7 @@ body {
 
             </div>
 
-            <div>
+            <div style="background:#fff;border:1px solid #d1d5db;border-radius:5px;padding:4px 6px;min-width:0;overflow-wrap:anywhere;">
 
                 <b>
                     Data de Emissão:
@@ -2450,7 +2452,7 @@ body {
 
             </div>
 
-            <div>
+            <div style="background:#fff;border:1px solid #d1d5db;border-radius:5px;padding:4px 6px;min-width:0;overflow-wrap:anywhere;">
 
                 <b>
                     Data de Entrega:
@@ -2465,19 +2467,25 @@ body {
             </div>
 
             <div style="
-                grid-column:1/3;
+                background:#fff;
+                border:1px solid #d1d5db;
+                border-radius:5px;
+                padding:4px 6px;
+                min-width:0;
             ">
 
                 <b>
                     Status:
                 </b>
 
+                <br>
+
                 <span style="
                     display:inline-block;
-                    margin-left:10px;
+                    margin-left:0;
                     background:${corStatus(os.status)};
                     color:#fff;
-                    padding:4px 10px;
+                    padding:2px 6px;
                     border-radius:999px;
                     font-size:12px;
                     font-weight:700;
@@ -2492,18 +2500,21 @@ body {
     </div>
 
     <!-- PRODUTOS -->
+    <!-- Cartões compactos: mantém a descrição legível, quantidade e
+         todas as dimensões; reduz somente margens e preenchimentos.
+         Cada produto permanece unido na impressão quando couber na página. -->
 
     <div style="
         background:#f5f5f5;
-        padding:16px;
-        border-radius:14px;
-        margin-bottom:14px;
+        padding:8px;
+        border-radius:8px;
+        margin-bottom:5px;
     ">
 
         <div style="
-            font-size:18px;
+            font-size:13px;
             font-weight:700;
-            margin-bottom:14px;
+            margin-bottom:5px;
         ">
             Produtos da Ordem
         </div>
@@ -2513,9 +2524,9 @@ body {
             <div style="
                 background:#fff;
                 border:1px solid #d1d5db;
-                border-radius:12px;
-                padding:14px;
-                margin-bottom:12px;
+                border-radius:7px;
+                padding:6px;
+                margin-bottom:5px;
                 page-break-inside:avoid;
             ">
 
@@ -2523,8 +2534,8 @@ body {
                     display:flex;
                     justify-content:space-between;
                     align-items:flex-start;
-                    gap:20px;
-                    margin-bottom:14px;
+                    gap:8px;
+                    margin-bottom:5px;
                 ">
 
                     <div style="
@@ -2534,7 +2545,7 @@ body {
                         <div style="
                             font-size:12px;
                             color:#6b7280;
-                            margin-bottom:4px;
+                            margin-bottom:2px;
                         ">
                             ITEM ${idx + 1}
                         </div>
@@ -2543,6 +2554,8 @@ body {
                             font-size:13px;
                             font-weight:700;
                             line-height:1.3;
+                            white-space:pre-line;
+                            overflow-wrap:anywhere;
                             margin:0;
                             padding:0;
                         ">
@@ -2556,10 +2569,10 @@ body {
                     <div style="
                         background:#0f172a;
                         color:#fff;
-                        padding:8px 14px;
-                        border-radius:10px;
+                        padding:4px 7px;
+                        border-radius:5px;
                         text-align:center;
-                        min-width:90px;
+                        min-width:72px;
                     ">
 
                         <div style="
@@ -2571,7 +2584,7 @@ body {
                         </div>
 
                         <div style="
-                            font-size:20px;
+                            font-size:16px;
                             font-weight:800;
                             line-height:1.2;
                         ">
@@ -2585,13 +2598,13 @@ body {
                 <div style="
                     display:grid;
                     grid-template-columns:1fr 1fr 1fr;
-                    gap:10px;
+                    gap:4px;
                 ">
 
                     <div style="
                         border:1px solid #d1d5db;
-                        border-radius:10px;
-                        padding:10px;
+                        border-radius:5px;
+                        padding:3px;
                         text-align:center;
                     ">
 
@@ -2604,9 +2617,9 @@ body {
                         </div>
 
                         <div style="
-                            font-size:18px;
+                            font-size:13px;
                             font-weight:700;
-                            margin-top:4px;
+                            margin-top:1px;
                         ">
                             ${i.altura || '-'}
                         </div>
@@ -2615,8 +2628,8 @@ body {
 
                     <div style="
                         border:1px solid #d1d5db;
-                        border-radius:10px;
-                        padding:10px;
+                        border-radius:5px;
+                        padding:3px;
                         text-align:center;
                     ">
 
@@ -2629,9 +2642,9 @@ body {
                         </div>
 
                         <div style="
-                            font-size:18px;
+                            font-size:13px;
                             font-weight:700;
-                            margin-top:4px;
+                            margin-top:1px;
                         ">
                             ${i.largura || '-'}
                         </div>
@@ -2640,8 +2653,8 @@ body {
 
                     <div style="
                         border:1px solid #d1d5db;
-                        border-radius:10px;
-                        padding:10px;
+                        border-radius:5px;
+                        padding:3px;
                         text-align:center;
                     ">
 
@@ -2654,9 +2667,9 @@ body {
                         </div>
 
                         <div style="
-                            font-size:18px;
+                            font-size:13px;
                             font-weight:700;
-                            margin-top:4px;
+                            margin-top:1px;
                         ">
                             ${i.comprimento || '-'}
                         </div>
@@ -2675,22 +2688,22 @@ body {
 
         <div style="
             background:#f5f5f5;
-            padding:16px;
-            border-radius:14px;
-            margin-bottom:14px;
+            padding:8px;
+            border-radius:8px;
+            margin-bottom:5px;
         ">
 
             <div style="
-                font-size:18px;
+                font-size:13px;
                 font-weight:700;
-                margin-bottom:10px;
+                margin-bottom:4px;
             ">
                 Observações da Produção
             </div>
 
             <div style="
                 white-space:pre-wrap;
-                line-height:1.6;
+                line-height:1.35;
                 font-size:13px;
             ">
                 ${os.observacao}
@@ -2706,7 +2719,9 @@ body {
     display:flex;
     justify-content:space-between;
     gap:80px;
-    margin-top:60px;
+    margin-top:42px;
+    break-inside:avoid;
+    page-break-inside:avoid;
 ">
 
     <div style="
@@ -2716,7 +2731,7 @@ body {
 
         <div style="
             border-top:1px solid #94a3b8;
-            padding-top:10px;
+            padding-top:5px;
             font-size:13px;
             font-weight:600;
         ">
@@ -2724,7 +2739,7 @@ body {
         </div>
 
         <div style="
-            margin-top:6px;
+            margin-top:3px;
             font-size:11px;
             color:#64748b;
         ">
@@ -2740,7 +2755,7 @@ body {
 
         <div style="
             border-top:1px solid #94a3b8;
-            padding-top:10px;
+            padding-top:5px;
             font-size:13px;
             font-weight:600;
         ">
@@ -2748,7 +2763,7 @@ body {
         </div>
 
         <div style="
-            margin-top:6px;
+            margin-top:3px;
             font-size:11px;
             color:#64748b;
         ">

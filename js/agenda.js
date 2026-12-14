@@ -2990,6 +2990,10 @@
             }
         }
 
+        // Recados concluídos são avisos individuais do criador da publicação.
+        if(typeof window.listarNotificacoesRecados==='function'){
+            notificacoes.push(...window.listarNotificacoesRecados());
+        }
         return notificacoes;
     }
 
@@ -3005,6 +3009,8 @@
             if(n.tipo === 'compromisso'){
                 return `C:${n.id}:${n.item.data}:${n.item.hora}:${n.item.status}:${n.item.responsavel || ''}`;
             }
+            if(n.tipo==='recado-ativo') return `RA:${n.id}:${n.item.status}:${n.item.atualizadoEm||n.item.criadoEm||''}`;
+            if(n.tipo==='recado-concluido') return `RO:${n.id}:${n.item.avisoConclusaoId}`;
             return `${n.tipo}:${n.dados.assinaturas.join(',')}`;
         }).join('||');
     }
@@ -3060,7 +3066,8 @@
         const podeUsarCentral =
             usuarioAtualPodeVerAgenda()
             ||
-            usuarioAtualPodeVerFinanceiro();
+            usuarioAtualPodeVerFinanceiro()
+            || window.podeVerNotificacoesRecados?.();
 
         root.style.display =
             podeUsarCentral
@@ -3127,7 +3134,7 @@
             <div class="agenda-notif-head">
                 <div>
                     <div style="font-size:14px;font-weight:900;color:#111827;">Notificações</div>
-                    <div style="font-size:10px;color:#94a3b8;margin-top:2px;">Agenda e financeiro de hoje</div>
+                    <div style="font-size:10px;color:#94a3b8;margin-top:2px;">Agenda, financeiro e recados</div>
                 </div>
                 <button style="border:0;background:transparent;cursor:pointer;font-size:18px;color:#64748b;" onclick="fecharCentralNotificacoesAgenda()">×</button>
             </div>
@@ -3146,6 +3153,26 @@
     */
 
     function renderNotificacaoAgenda(n){
+        if(n.tipo==='recado-ativo'){
+            const item=n.item;
+            return `<div class="agenda-notif-card" style="--notif-cor:#1d4ed8;--notif-fundo:#eff6ff;--notif-borda:#bfdbfe;">
+                <div style="color:#1d4ed8;font-weight:900;font-size:13px">📌 ${escapeHTML(item.tipo||'Recado')} ativo</div>
+                <div style="margin:7px 0;font-size:12px;overflow-wrap:anywhere">${escapeHTML(String(item.texto||'').slice(0,120))}</div>
+                <div style="font-size:11px;color:#64748b">A/C: ${escapeHTML(item.atencao||'Todos')} · Pendência ativa</div>
+                <button type="button" style="margin-top:9px;background:#dbeafe;color:#1d4ed8;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:700" data-id="${escapeHTML(item.id)}" onclick="abrirRecadoAtivo(this.dataset.id)">Abrir publicação</button>
+            </div>`;
+        }
+
+        if(n.tipo==='recado-concluido'){
+            const item=n.item;
+            return `<div class="agenda-notif-card" style="--notif-cor:#166534;--notif-fundo:#f0fdf4;--notif-borda:#bbf7d0;">
+                <div style="color:#166534;font-weight:900;font-size:13px">✓ ${escapeHTML(item.tipo||'Recado')} concluído</div>
+                <div style="margin:7px 0;font-size:12px;overflow-wrap:anywhere">${escapeHTML(String(item.texto||'').slice(0,120))}</div>
+                <div style="font-size:11px;color:#64748b">Concluído por ${escapeHTML(item.concluidoPor||'')}</div>
+                <button type="button" style="margin-top:9px;background:#dbeafe;color:#1d4ed8;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:700" data-id="${escapeHTML(item.id)}" data-aviso="${escapeHTML(item.avisoConclusaoId)}" onclick="abrirNotificacaoRecado(this.dataset.id,this.dataset.aviso)">Ver resposta</button>
+            </div>`;
+        }
+
 
         if(n.tipo === 'compromisso'){
             const item = n.item;

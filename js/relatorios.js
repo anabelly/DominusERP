@@ -158,6 +158,7 @@ ${cardRelatorio(
 )}
 
         ${cardRelatorio('📅','Relatório de Projeção','Previsão financeira a partir do próximo mês','projecao')}
+        ${cardRelatorio('💰','Relatório de Comissões','Comissões por período e comissionado','comissoes')}
         ${cardRelatorio('💳','Formas de Pagamento','Movimentações por forma e período','formasPagamento')}
     </div>
 
@@ -247,6 +248,10 @@ function escaparClienteRelatorio(valor) {
 window.abrirRelatorio = function(tipo){
 
     let extraCampo = '';
+    if(tipo==='comissoes'){
+        const lista=[...(db.comissionados||[])].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'}));
+        extraCampo=`<div><label>Comissionado</label><select id="relatorio-comissionado"><option value="">Todos</option>${lista.map(c=>`<option value="${relEsc(c.id)}">${relEsc(c.nome)}${c.ativo===false?' (inativo)':''}</option>`).join('')}<option value="__sem_vinculo__">Sem comissionado vinculado</option></select></div>`;
+    }
 
     if(tipo === 'orcamentos'){
 
@@ -444,7 +449,7 @@ ${t}
     }
     if(tipo === 'projecao'){
         const hoje = new Date();
-        hoje.setMonth(hoje.getMonth()+1);
+        hoje.setDate(1); hoje.setMonth(hoje.getMonth()+1);
         const mes = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
         extraCampo = `<div><label>Mês de projeção</label><input type="month" id="relatorio-mes-projecao" min="${mes}" value="${mes}"></div>`;
     }
@@ -478,7 +483,7 @@ ${t}
             "Software/ERP"
 
         ];
-        const tipos = [...new Set([...(db.tiposContaFinanceiro || []),...tiposPadrao])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+        const tipos = [...new Set([...(db.tiposContaFinanceiro || []),...(db.financeiro||[]).map(x=>x.tipoConta).filter(Boolean),...tiposPadrao])].sort((a,b)=>a.localeCompare(b,'pt-BR'));
 
         extraCampo = `
 
@@ -757,9 +762,50 @@ window.gerarRelatorioTipoProduto = function(){ return gerarRelatorioCompras(); }
 /* RELATÓRIOS ADICIONAIS — DOMINUS ERP                       */
 /* ========================================================= */
 function relEsc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
-function relMoeda(v){return (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
-function relEhCompraCartao(l){return l?.tipo==='Pagar' && (l?.formaPagamento || l?.formaRecebimento)==='Cartão' && String(l?.tipoConta||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()!=='cartao';}
-function relPeriodo(data){const a=document.getElementById('relatorio-inicio')?.value || '';const b=document.getElementById('relatorio-fim')?.value || '';return !!data && (!a || data>=a) && (!b || data<=b);}
+/* ========================================================= */
+/* BASE FINANCEIRA ÚNICA — datas civis, valores e situação    */
+/* O relatório não altera os lançamentos originais.           */
+/* Valores são somados em centavos para evitar arredondamento.*/
+/* ========================================================= */
+function relNorm(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');}
+function relNumero(v){
+    if(typeof v==='number') return Number.isFinite(v)?v:0;
+    let t=String(v??'').replace(/R\$/gi,'').replace(/\s/g,'');
+    if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');
+    const n=Number(t);return Number.isFinite(n)?n:0;
+}
+function relCentavos(v){return Math.round(relNumero(v)*100);}
+function relSomar(lista){return lista.reduce((t,x)=>t+relCentavos(x.valor),0)/100;}
+function relMoeda(v){return relNumero(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
+// Datas sem conversão UTC: inclui integralmente o último dia do filtro.
+function relData(v){
+    const t=String(v??'').trim();
+    let m=t.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/);
+    if(!m){const b=t.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:$|[T ])/);if(b)m=[b[0],b[3],b[2],b[1]];}
+    if(!m)return '';
+    const d=new Date(+m[1],+m[2]-1,+m[3],12);
+    return d.getFullYear()===+m[1]&&d.getMonth()===+m[2]-1&&d.getDate()===+m[3]?`${m[1]}-${m[2]}-${m[3]}`:'';
+}
+function relTipo(x){return relNorm(x?.tipo||x?.tipoFluxo);}
+function relBaixado(x){return (relTipo(x)==='pagar'&&relNorm(x.status)==='pago')||(relTipo(x)==='receber'&&relNorm(x.status)==='recebido');}
+function relAberto(x){return ['pagar','receber'].includes(relTipo(x))&&['pendente','vencido','aberto','em aberto','a pagar','a receber',''].includes(relNorm(x.status));}
+// A baixa do Dominus grava dataPagamento também nos recebimentos.
+// Não presume vencimento para baixa sem data: sinaliza a falta no relatório.
+function relDataBaixa(x){return relData(x?.dataPagamento)||relData(x?.dataRecebimento)||relData(x?.dataBaixa);}
+function relDentro(data,a,b){const d=relData(data);return !!d&&(!a||d>=a)&&(!b||d<=b);}
+function relFinanceiro(){return (Array.isArray(db.financeiro)?db.financeiro:[]).filter(x=>!relEhCompraCartao(x));}
+function relRealizados(a,b){return relFinanceiro().filter(x=>relBaixado(x)&&relDentro(relDataBaixa(x),a,b));}
+function relLimites(){return [document.getElementById('relatorio-inicio')?.value||'',document.getElementById('relatorio-fim')?.value||''];}
+function relAvisoBaixas(tipo=''){
+    const n=relFinanceiro().filter(x=>relBaixado(x)&&!relDataBaixa(x)&&(!tipo||relTipo(x)===tipo)).length;
+    return n?`<p style="color:#92400e;background:#fffbeb;padding:10px">Atenção: ${n} baixa(s) sem data válida no banco inteiro. Não foram atribuídas a nenhum período. Confira as datas no Financeiro.</p>`:'';
+}
+
+// Compras cuja FORMA é Cartão não entram nos totais: a fatura é lançada separadamente.
+// Tipo de conta Cartão não é a forma de pagamento; fatura paga por boleto/Pix entra normalmente.
+// Recebimento de cliente por cartão não é despesa duplicada e continua sendo receita.
+function relEhCompraCartao(l){return relTipo(l)==='pagar'&&relNorm(l?.formaPagamento||l?.formaRecebimento)==='cartao';}
+function relPeriodo(data){const a=document.getElementById('relatorio-inicio')?.value || '';const b=document.getElementById('relatorio-fim')?.value || '';return relDentro(data,a,b);}
 function relExibir(html){const el=document.getElementById('resultado-relatorio');if(el)el.innerHTML=html;}
 function relFinalizar(titulo,cards,cabecalhos,linhas){
     relExibir(getCabecalhoRelatorio(titulo)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin:18px 0">${cards.map(c=>cardIndicadorRelatorio(c[0],c[1],'#2563eb')).join('')}</div>`+
@@ -844,24 +890,22 @@ window.gerarRelatorioCompras=function(){
 };
 window.gerarRelatorioFormasPagamento=function(){
     const forma=document.getElementById('relatorio-forma')?.value||'';
-    const lista=(db.financeiro||[]).filter(x=>relPeriodo(String(x.dataPagamento||x.dataRecebimento||x.vencimento||'').slice(0,10)))
-        .filter(x=>{const f=x.formaPagamento||x.formaRecebimento||'';return !forma||f===forma;});
-    const totalPagar=lista.filter(x=>x.tipo==='Pagar'&&!relEhCompraCartao(x)).reduce((t,x)=>t+Number(x.valor||0),0);
-    const totalReceber=lista.filter(x=>x.tipo==='Receber').reduce((t,x)=>t+Number(x.valor||0),0);
+    const lista=relFinanceiro().filter(x=>relPeriodo(relBaixado(x)?relDataBaixa(x):x.vencimento))
+        .filter(x=>{const f=x.formaPagamento||x.formaRecebimento||'';return !forma||relNorm(f)===relNorm(forma);});
+    const totalPagar=relSomar(lista.filter(x=>relTipo(x)==='pagar'));
+    const totalReceber=relSomar(lista.filter(x=>relTipo(x)==='receber'));
     relFinalizar('RELATÓRIO POR FORMA DE PAGAMENTO / RECEBIMENTO', [['PAGAMENTOS (SEM DUPLICIDADE)',relMoeda(totalPagar)],['RECEBIMENTOS',relMoeda(totalReceber)]],
-    ['Vencimento','Descrição','Tipo','Forma','Status','Valor'],lista.map(x=>`<tr><td>${relEsc(x.vencimento||'')}</td><td>${relEsc(x.descricao||'')}</td><td>${relEsc(x.tipo)}</td><td>${relEsc(x.formaPagamento||x.formaRecebimento||'Não informada')}</td><td>${relEsc(x.status)}</td><td>${relMoeda(x.valor)}</td></tr>`).join(''));
+    ['Vencimento','Descrição','Nome','Tipo','Forma','Status','Valor'],lista.map(x=>`<tr><td>${relEsc(x.vencimento||'')}</td><td>${relEsc(x.descricao||'')}</td><td>${relEsc(x.nome||'-')}</td><td>${relEsc(x.tipo)}</td><td>${relEsc(x.formaPagamento||x.formaRecebimento||'Não informada')}</td><td>${relEsc(x.status)}</td><td>${relMoeda(x.valor)}</td></tr>`).join(''));
 };
 window.gerarRelatorioProjecao=function(){
     const mes=document.getElementById('relatorio-mes-projecao')?.value||'';
-    const hoje=new Date();hoje.setMonth(hoje.getMonth()+1);const minimo=`${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
+    const hoje=new Date();hoje.setDate(1); hoje.setMonth(hoje.getMonth()+1);const minimo=`${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
     if(!/^\d{4}-\d{2}$/.test(mes)||mes<minimo){alert('A projeção somente pode ser emitida a partir do próximo mês.');return;}
-    const dados=(db.financeiro||[]).filter(x=>String(x.vencimento||'').startsWith(mes))
-        .filter(x=>!relEhCompraCartao(x))
-        .filter(x=>x.tipo==='Pagar' ? x.status!=='Pago' : x.status!=='Recebido');
-    const entradas=dados.filter(x=>x.tipo==='Receber').reduce((v,x)=>v+Number(x.valor||0),0);
-    const saidas=dados.filter(x=>x.tipo==='Pagar').reduce((v,x)=>v+Number(x.valor||0),0);
-    relFinalizar(`PROJEÇÃO FINANCEIRA — ${mes.slice(5)}/${mes.slice(0,4)}`,[['RECEITAS PREVISTAS',relMoeda(entradas)],['DESPESAS PREVISTAS',relMoeda(saidas)],['SALDO PROJETADO',relMoeda(entradas-saidas)]],
-    ['Vencimento','Descrição','Tipo','Status','Valor'],dados.sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento))).map(x=>`<tr><td>${relEsc(x.vencimento)}</td><td>${relEsc(x.descricao)}</td><td>${relEsc(x.tipo)}</td><td>${relEsc(x.status)}</td><td>${relMoeda(x.valor)}</td></tr>`).join(''));
+    const dados=relFinanceiro().filter(x=>relData(x.vencimento).startsWith(mes)).filter(relAberto);
+    const entradas=relSomar(dados.filter(x=>relTipo(x)==='receber'));
+    const saidas=relSomar(dados.filter(x=>relTipo(x)==='pagar'));
+    relFinalizar(`PROJEÇÃO FINANCEIRA — ${mes.slice(5)}/${mes.slice(0,4)}`,[['RECEITAS PREVISTAS',relMoeda(entradas)],['DESPESAS PREVISTAS',relMoeda(saidas)],[entradas>=saidas?'LUCRO PROJETADO':'PREJUÍZO PROJETADO',relMoeda(entradas-saidas)]],
+    ['Vencimento','Descrição','Nome','Tipo','Status','Valor'],dados.sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento))).map(x=>`<tr><td>${relEsc(x.vencimento)}</td><td>${relEsc(x.descricao)}</td><td>${relEsc(x.nome||'-')}</td><td>${relEsc(x.tipo)}</td><td>${relEsc(x.status)}</td><td>${relMoeda(x.valor)}</td></tr>`).join(''));
 };
 /* ========================================================= */
 /* 04. CABEÇALHO DE IMPRESSÃO                              */
@@ -1033,6 +1077,10 @@ ${linhas}
 /* --------------------------------------------------------- */
 
 window.gerarRelatorio = function(tipo){
+    // Evita gerar resultado aparentemente vazio para intervalo invertido.
+    const [inicio,fim]=relLimites();
+    if(tipo!=='projecao'&&inicio&&fim&&inicio>fim){alert('A data inicial deve ser anterior ou igual à data final.');return;}
+
 
     switch(tipo){
 
@@ -1058,6 +1106,10 @@ window.gerarRelatorio = function(tipo){
 
         case 'estoque':
             gerarGiroEstoque();
+            break;
+
+        case 'comissoes':
+            gerarRelatorioComissoes();
             break;
 
         case 'tipo':
@@ -1101,39 +1153,8 @@ window.filtrarPeriodoRelatorio = function(
 
 ){
 
-    const inicio =
-        document.getElementById(
-            'relatorio-inicio'
-        ).value;
-
-    const fim =
-        document.getElementById(
-            'relatorio-fim'
-        ).value;
-
-    return lista.filter(item=>{
-
-        const data =
-            item[campo];
-
-        if(!data) return false;
-
-        if(
-            inicio &&
-            data < inicio
-        ){
-            return false;
-        }
-
-        if(
-            fim &&
-            data > fim
-        ){
-            return false;
-        }
-
-        return true;
-    });
+    const [inicio,fim]=relLimites();
+    return (Array.isArray(lista)?lista:[]).filter(item=>relDentro(item[campo],inicio,fim));
 };
 
 /* ========================================================= */
@@ -1148,22 +1169,18 @@ window.filtrarPeriodoRelatorio = function(
 window.gerarFluxoCaixa =
 function(){
 
-    const dados =
-        filtrarPeriodoRelatorio(
-            db.financeiro
-        );
+    const dados = relRealizados(...relLimites());
 
 
     /* ===================================================== */
-    /* 09.1 SEPARAR CONTAS A RECEBER E CONTAS A PAGAR       */
+    /* 09.1 SEPARAR CONTAS RECEBIDAS E CONTAS PAGAS       */
     /* ===================================================== */
     /*
-        Antes todos os lançamentos eram exibidos juntos em
+        Histórico: antes todos os lançamentos eram exibidos juntos em
         uma única tabela, fazendo A Pagar e A Receber se
         misturarem visualmente no histórico.
 
-        Agora o relatório mantém os mesmos lançamentos e os
-        mesmos cálculos, mas exibe dois históricos separados:
+        Agora somente as baixas efetivas entram no cálculo; mantém dois históricos separados:
         - Contas a Receber
         - Contas a Pagar
     */
@@ -1171,15 +1188,13 @@ function(){
     const dadosReceber =
         dados.filter(
             item =>
-                item.tipo ===
-                'Receber'
+                relTipo(item) === 'receber'
         );
 
     const dadosPagar =
         dados.filter(
             item =>
-                item.tipo ===
-                'Pagar' && !relEhCompraCartao(item)
+                relTipo(item) === 'pagar'
         );
 
 
@@ -1195,11 +1210,9 @@ function(){
             ) =>
                 total
                 +
-                Number(
-                    item.valor || 0
-                ),
+                relCentavos(item.valor),
             0
-        );
+        ) / 100;
 
     const saidas =
         dadosPagar.reduce(
@@ -1209,11 +1222,9 @@ function(){
             ) =>
                 total
                 +
-                Number(
-                    item.valor || 0
-                ),
+                relCentavos(item.valor),
             0
-        );
+        ) / 100;
 
     const saldo =
         entradas
@@ -1228,11 +1239,11 @@ function(){
     let html =
         getCabecalhoRelatorio(
             'FLUXO DE CAIXA'
-        );
+        ) + '<p style="font-size:11px;color:#64748b">Regime de caixa: somente baixas efetivas, pela data da baixa.</p>' + relAvisoBaixas();
 
     html += `
 
-<div style="
+<div class="rel-financeiro-kpis rel-kpis-tres" style="
 display:grid;
 grid-template-columns:
 repeat(auto-fit,minmax(240px,1fr));
@@ -1283,7 +1294,7 @@ ${cardIndicadorRelatorio(
 
 
     /* ===================================================== */
-    /* 09.4 HISTÓRICO - CONTAS A RECEBER                    */
+    /* 09.4 HISTÓRICO - CONTAS RECEBIDAS                    */
     /* ===================================================== */
 
     let linhasReceber =
@@ -1298,7 +1309,7 @@ ${cardIndicadorRelatorio(
 <tr>
 
 <td
-colspan="5"
+colspan="4"
 style="
 padding:30px;
 text-align:center;
@@ -1323,33 +1334,27 @@ Nenhuma conta a receber encontrada no período.
 <td>
 
 ${formatarData(
-    item.vencimento
+    relData(item.vencimento)
 )}
 
 </td>
 
 <td>
 
-${item.descricao || '-'}
+${relEsc(item.descricao || '-')}
 
 </td>
 
 <td>
 
-${item.nome || '-'}
-
-</td>
-
-<td>
-
-${item.status || '-'}
+${relEsc(item.nome || '-')}
 
 </td>
 
 <td>
 
 ${formatarMoeda(
-    item.valor || 0
+    relNumero(item.valor)
 )}
 
 </td>
@@ -1361,7 +1366,7 @@ ${formatarMoeda(
 
     html += `
 
-<div style="
+<div class="rel-subtitulo-compacto" style="
 margin-top:10px;
 margin-bottom:14px;
 padding:14px 18px;
@@ -1383,7 +1388,7 @@ font-weight:900;
 color:#166534;
 ">
 
-💰 HISTÓRICO — CONTAS A RECEBER
+💰 HISTÓRICO — CONTAS RECEBIDAS
 
 </div>
 
@@ -1426,8 +1431,6 @@ ${formatarMoeda(
 
                 'Nome',
 
-                'Status',
-
                 'Valor'
 
             ],
@@ -1438,7 +1441,7 @@ ${formatarMoeda(
 
 
     /* ===================================================== */
-    /* 09.5 HISTÓRICO - CONTAS A PAGAR                      */
+    /* 09.5 HISTÓRICO - CONTAS PAGAS                      */
     /* ===================================================== */
 
     let linhasPagar =
@@ -1453,7 +1456,7 @@ ${formatarMoeda(
 <tr>
 
 <td
-colspan="5"
+colspan="4"
 style="
 padding:30px;
 text-align:center;
@@ -1478,33 +1481,27 @@ Nenhuma conta a pagar encontrada no período.
 <td>
 
 ${formatarData(
-    item.vencimento
+    relData(item.vencimento)
 )}
 
 </td>
 
 <td>
 
-${item.descricao || '-'}
+${relEsc(item.descricao || '-')}
 
 </td>
 
 <td>
 
-${item.nome || '-'}
-
-</td>
-
-<td>
-
-${item.status || '-'}
+${relEsc(item.nome || '-')}
 
 </td>
 
 <td>
 
 ${formatarMoeda(
-    item.valor || 0
+    relNumero(item.valor)
 )}
 
 </td>
@@ -1516,7 +1513,7 @@ ${formatarMoeda(
 
     html += `
 
-<div style="
+<div class="rel-subtitulo-compacto" style="
 margin-top:35px;
 margin-bottom:14px;
 padding:14px 18px;
@@ -1538,7 +1535,7 @@ font-weight:900;
 color:#991b1b;
 ">
 
-💸 HISTÓRICO — CONTAS A PAGAR
+💸 HISTÓRICO — CONTAS PAGAS
 
 </div>
 
@@ -1580,8 +1577,6 @@ ${formatarMoeda(
                 'Descrição',
 
                 'Nome',
-
-                'Status',
 
                 'Valor'
 
@@ -1631,27 +1626,9 @@ onclick="imprimirRelatorio()">
 /* --------------------------------------------------------- */
 
 window.gerarContasPagar = function(){
-
-    let dados =
-        filtrarPeriodoRelatorio(
-            db.financeiro
-        );
-
-    dados = dados.filter(l=>{
-
-        if(
-            l.tipo !== 'Pagar'
-        ){
-            return false;
-        }
-
-        return l.status !== 'Pago' && !relEhCompraCartao(l);
-    });
-
-    renderTabelaRelatorioFinanceiro(
-        'CONTAS A PAGAR',
-        dados
-    );
+    // Em aberto: data de vencimento, incluindo vencidos.
+    const dados = filtrarPeriodoRelatorio(relFinanceiro()).filter(relAberto).filter(x=>relTipo(x)==='pagar');
+    renderTabelaRelatorioFinanceiro('CONTAS A PAGAR',dados);
 };
 
 /* ========================================================= */
@@ -1664,30 +1641,9 @@ window.gerarContasPagar = function(){
 /* --------------------------------------------------------- */
 
 window.gerarContasReceber = function(){
-
-    let dados =
-        filtrarPeriodoRelatorio(
-            db.financeiro
-        );
-
-    dados = dados.filter(l=>{
-
-        if(
-            l.tipo !== 'Receber'
-        ){
-            return false;
-        }
-
-        return(
-
-            l.status !== 'Recebido'
-        );
-    });
-
-    renderTabelaRelatorioFinanceiro(
-        'CONTAS A RECEBER',
-        dados
-    );
+    // Em aberto: data de vencimento, incluindo vencidos.
+    const dados = filtrarPeriodoRelatorio(relFinanceiro()).filter(relAberto).filter(x=>relTipo(x)==='receber');
+    renderTabelaRelatorioFinanceiro('CONTAS A RECEBER',dados);
 };
 
 /* ========================================================= */
@@ -1712,38 +1668,43 @@ function (
     /* MAIS ATUAL → MAIS LONGE */
     /* ========================= */
 
+    const realizado = titulo === 'CONTAS PAGAS' || titulo === 'CONTAS RECEBIDAS';
+    const dataLinha = l => realizado ? relDataBaixa(l) : relData(l.vencimento);
     dados.sort((a,b)=>{
 
         const dataA =
-            a.vencimento || '';
+            dataLinha(a);
 
         const dataB =
-            b.vencimento || '';
+            dataLinha(b);
 
         return dataA.localeCompare(dataB);
 
     });
 
     const selecionar = titulo === 'CONTAS A PAGAR' || titulo === 'CONTAS A RECEBER';
-    let total = 0;
+    const total = relSomar(dados);
 
-    dados.forEach(l=>{
-
-        total +=
-            Number(
-                l.valor || 0
-            );
-
-    });
+    /* Ordem visual padronizada. A data da baixa continua sendo usada
+       nos filtros e na ordenação das contas realizadas, mas a tabela
+       apresenta o vencimento original, descrição, nome e valor.
+       A seleção de contas abertas permanece disponível na tela. */
+    const colunas = [
+        ...(selecionar ? ['Selecionar'] : []),
+        'Vencimento',
+        'Descrição',
+        'Nome',
+        'Valor'
+    ];
 
     let html =
         getCabecalhoRelatorio(
             titulo
-        );
+        ) + (realizado ? relAvisoBaixas(titulo==='CONTAS PAGAS'?'pagar':'receber') : '');
 
     html += `
 
-<div style="
+<div class="rel-financeiro-kpis" style="
 display:grid;
 grid-template-columns:
 repeat(auto-fit,minmax(260px,1fr));
@@ -1784,7 +1745,7 @@ margin-bottom:35px;
 
 <tr>
 
-<td colspan="5" style="
+<td colspan="${colunas.length}" style="
 padding:35px;
 text-align:center;
 ">
@@ -1801,39 +1762,31 @@ Nenhum registro encontrado
 
         linhas += `
 
-<tr class="${selecionar ? 'rel-selecionavel' : ''}" data-valor="${Number(l.valor||0)}">
+<tr class="${selecionar ? 'rel-selecionavel' : ''}" data-valor="${relNumero(l.valor)}">
 ${selecionar ? `<td><input type="checkbox" class="rel-marcar" checked onchange="relAtualizarSelecao()"></td>` : ''}
 
 <td>
 
-${formatarData(
-    l.vencimento
-)}
+${relData(l.vencimento) ? formatarData(relData(l.vencimento)) : '-'}
 
 </td>
 
 <td>
 
-${l.descricao || '-'}
+${relEsc(l.descricao || '-')}
 
 </td>
 
 <td>
 
-${l.nome || '-'}
-
-</td>
-
-<td>
-
-${l.status || '-'}
+${relEsc(l.nome || '-')}
 
 </td>
 
 <td>
 
 ${formatarMoeda(
-    l.valor || 0
+    relNumero(l.valor)
 )}
 
 </td>
@@ -1845,19 +1798,7 @@ ${formatarMoeda(
     html +=
         tabelaProfissionalRelatorio(
 
-            [
-                ...(selecionar ? ['Selecionar'] : []),
-                'Vencimento',
-
-                'Descrição',
-
-                'Nome',
-
-                'Status',
-
-                'Valor'
-
-            ],
+            colunas,
 
             linhas
 
@@ -1865,7 +1806,7 @@ ${formatarMoeda(
 
     html += `
 
-<div style="
+<div class="rel-financeiro-acoes" style="
 margin-top:35px;
 text-align:right;
 ">
@@ -1901,24 +1842,9 @@ onclick="imprimirRelatorio()">
 /* --------------------------------------------------------- */
 
 window.gerarContasPagas = function(){
-
-    let dados =
-        filtrarPeriodoRelatorio(
-            db.financeiro
-        );
-
-    dados = dados.filter(l=>
-
-        l.tipo === 'Pagar' &&
-
-        l.status === 'Pago'
-
-    );
-
-    renderTabelaRelatorioFinanceiro(
-        'CONTAS PAGAS',
-        dados
-    );
+    // Baixas: data efetiva do pagamento/recebimento.
+    const dados = relRealizados(...relLimites()).filter(x=>relTipo(x)==='pagar');
+    renderTabelaRelatorioFinanceiro('CONTAS PAGAS',dados);
 };
 
 /* ========================================================= */
@@ -1931,24 +1857,9 @@ window.gerarContasPagas = function(){
 /* --------------------------------------------------------- */
 
 window.gerarContasRecebidas = function(){
-
-    let dados =
-        filtrarPeriodoRelatorio(
-            db.financeiro
-        );
-
-    dados = dados.filter(l=>
-
-        l.tipo === 'Receber' &&
-
-        l.status === 'Recebido'
-
-    );
-
-    renderTabelaRelatorioFinanceiro(
-        'CONTAS RECEBIDAS',
-        dados
-    );
+    // Baixas: data efetiva do pagamento/recebimento.
+    const dados = relRealizados(...relLimites()).filter(x=>relTipo(x)==='receber');
+    renderTabelaRelatorioFinanceiro('CONTAS RECEBIDAS',dados);
 };
 
 /* ========================================================= */
@@ -1960,174 +1871,30 @@ window.gerarContasRecebidas = function(){
 /* Gera o relatório de estoque. */
 /* --------------------------------------------------------- */
 
-window.gerarGiroEstoque =
-function(){
-
-    let dados =
-        filtrarPeriodoRelatorio(
-
-            db.produtos,
-
-            'dataCadastro'
-
-        );
-
-    let total=0;
-
-    dados.forEach(p=>{
-
-        total +=
-            Number(
-                p.valor||0
-            );
-
+window.gerarGiroEstoque = function(){
+    /* Entrada manual: fotografia original se disponível. XML: data de importação,
+       inclusive quando a NF apenas aumentou a quantidade de um produto existente.
+       Notas antigas sem itens não permitem recuperar o detalhe: avisar, não inventar. */
+    const dados=[]; let antigas=0; let manuaisLegados=0;
+    const incluir=x=>{if(relPeriodo(x.data))dados.push(x);};
+    (db.produtos||[]).filter(p=>relNorm(p.origem)!=='xml'&&!p.chaveXML).forEach(p=>{
+        const m=p.entradaManualOriginal||p;
+        if(!p.entradaManualOriginal&&relPeriodo(m.dataCadastro))manuaisLegados++;
+        incluir({data:relData(m.dataCadastro),codigo:m.codigo,descricao:m.descricao,fornecedor:m.fornecedor,quantidade:m.quantidade,valor:relNumero(m.valor),origem:'Manual'});
     });
-
-    let html =
-        getCabecalhoRelatorio(
-            'GIRO DE ESTOQUE'
-        );
-
-    html += `
-
-<div style="
-display:grid;
-grid-template-columns:
-repeat(auto-fit,minmax(240px,1fr));
-gap:22px;
-margin-bottom:35px;
-">
-
-${cardIndicadorRelatorio(
-
-    'PRODUTOS',
-
-    dados.length,
-
-    '#111827'
-
-)}
-
-${cardIndicadorRelatorio(
-
-    'TOTAL COMPRADO',
-
-    formatarMoeda(
-        total
-    ),
-
-    '#2563eb'
-
-)}
-
-</div>
-`;
-
-    let linhas='';
-
-    dados.forEach(p=>{
-
-        linhas += `
-
-<tr>
-
-<td>
-
-${p.codigo||'-'}
-
-</td>
-
-<td>
-
-${p.descricao||'-'}
-
-</td>
-
-<td>
-
-${p.fornecedor||'-'}
-
-</td>
-
-<td>
-
-${formatarData(
-
-    p.dataCadastro
-        ?.split('T')[0]
-
-)}
-
-</td>
-
-<td>
-
-${formatarMoeda(
-
-    p.valor||0
-
-)}
-
-</td>
-
-<td>
-
-${p.quantidade||0}
-
-</td>
-
-</tr>
-`;
+    (db.xmlImportados||[]).forEach(n=>{
+        const data=relData(n.importadoEm);
+        if(!relPeriodo(data))return;
+        const itens=Array.isArray(n.entradasEstoque)?n.entradasEstoque:n.itens;
+        if(!Array.isArray(itens)||!itens.length){antigas++;incluir({data,codigo:n.numeroNota,descricao:'NF antiga — itens não registrados',fornecedor:n.fornecedor,quantidade:null,valor:relNumero(n.valorNota),origem:'XML'});return;}
+        itens.forEach(i=>incluir({data,codigo:i.codigo||n.numeroNota,descricao:i.descricao,fornecedor:i.fornecedor||n.fornecedor,quantidade:i.quantidade,valor:relNumero(i.valorTotal??(relNumero(i.quantidade)*relNumero(i.valorUnitario??i.valor))),origem:'XML'}));
     });
-
-    html +=
-        tabelaProfissionalRelatorio(
-
-            [
-
-                'Código',
-
-                'Produto',
-
-                'Fornecedor',
-
-                'Compra',
-
-                'Valor',
-
-                'Qtd'
-
-            ],
-
-            linhas
-
-        );
-
-    html += `
-
-<div style="
-margin-top:35px;
-text-align:right;
-">
-
-<button
-class="btn-action"
-onclick="imprimirRelatorio()">
-
-🖨 Imprimir
-
-</button>
-
-</div>
-
-`;
-
-    html +=
-        getRodapeRelatorio();
-
-    document.getElementById(
-        'resultado-relatorio'
-    ).innerHTML = html;
+    // Produtos XML cujo registro histórico não existe são mostrados separadamente, sem supor novas entradas.
+    const chaves=new Set((db.xmlImportados||[]).map(n=>String(n.chave||'')).filter(Boolean));
+    const semHistorico=(db.produtos||[]).filter(p=>(relNorm(p.origem)==='xml'||p.chaveXML)&&(!p.chaveXML||!chaves.has(String(p.chaveXML)))&&relPeriodo(p.dataCadastro)).length;
+    dados.sort((a,b)=>a.data.localeCompare(b.data));
+    relFinalizar('GIRO DE ESTOQUE',[['REGISTROS DE ENTRADA',dados.length],['TOTAL REGISTRADO',relMoeda(relSomar(dados))]],['Entrada','Origem','Código / NF','Produto','Fornecedor','Qtd','Valor'],dados.map(x=>`<tr><td>${relEsc(formatarData(x.data))}</td><td>${x.origem}</td><td>${relEsc(x.codigo||'-')}</td><td>${relEsc(x.descricao||'-')}</td><td>${relEsc(x.fornecedor||'-')}</td><td>${x.quantidade==null?'Não registrada':relEsc(x.quantidade)}</td><td>${relMoeda(x.valor)}</td></tr>`).join(''));
+    if(antigas||manuaisLegados||semHistorico){const el=document.createElement('div');el.style.cssText='padding:10px;background:#fffbeb;color:#92400e';el.textContent=`Limitações do histórico: ${antigas} NF(s) sem itens; ${manuaisLegados} cadastro(s) manual(is) antigo(s) com valores atuais, sujeitos a alterações; ${semHistorico} produto(s) XML sem histórico de entrada correspondente (não somados).`;document.querySelector('#resultado-relatorio #print-area')?.appendChild(el);}
 };
 /* ========================================================= */
 /* 15. RELATÓRIO POR TIPO DE CONTA                         */
@@ -2158,32 +1925,22 @@ function(){
 
     let dados =
         filtrarPeriodoRelatorio(
-            db.financeiro
+            relFinanceiro()
         );
 
     dados =
         dados.filter(l=>
 
-            l.tipoConta ===
-            tipoConta
+            relNorm(l.tipoConta) === relNorm(tipoConta)
 
         );
 
-    let total=0;
-
-    dados.forEach(l=>{
-
-        total +=
-            Number(
-                l.valor||0
-            );
-
-    });
+    const total=relSomar(dados);
 
     let html =
         getCabecalhoRelatorio(
 
-            tipoConta
+            tipoConta, true
         );
 
     html += `
@@ -2239,7 +1996,13 @@ ${formatarData(
 
 <td>
 
-${l.descricao||'-'}
+${relEsc(l.descricao||'-')}
+
+</td>
+
+<td>
+
+${relEsc(l.nome || '-')}
 
 </td>
 
@@ -2258,7 +2021,7 @@ ${l.status||'-'}
 <td>
 
 ${formatarMoeda(
-    l.valor||0
+    relNumero(l.valor)
 )}
 
 </td>
@@ -2272,9 +2035,11 @@ ${formatarMoeda(
 
             [
 
-                'Data',
+                'Vencimento',
 
                 'Descrição',
+
+                'Nome',
 
                 'Tipo',
 
@@ -2334,47 +2099,9 @@ window.gerarDRE = function(){
             'relatorio-fim'
         )?.value || '';
 
-    /*
-        PERÍODO DO DRE
-
-        Para os agrupamentos de despesas, usamos a mesma
-        referência do relatório "Tipo de Conta": vencimento.
-
-        Assim, qualquer valor mostrado no DRE para um tipo de
-        conta bate com a consulta daquele mesmo tipo + período.
-    */
-    const dados =
-        (db.financeiro || [])
-        .filter(item => {
-
-            const dataMovimento =
-                item.vencimento
-                ||
-                '';
-
-            if(!dataMovimento){
-                return false;
-            }
-
-            if(
-                inicio
-                &&
-                dataMovimento < inicio
-            ){
-                return false;
-            }
-
-            if(
-                fim
-                &&
-                dataMovimento > fim
-            ){
-                return false;
-            }
-
-            return !relEhCompraCartao(item);
-        });
-
+    /* PERÍODO DO DRE — regime gerencial por caixa.
+       A mesma base de baixas é usada em Fluxo, Contas Pagas e Recebidas. */
+    const dados = relRealizados(inicio,fim);
 
     /* ========================================================= */
     /* 16.1 FUNÇÕES AUXILIARES DA DRE                          */
@@ -2530,48 +2257,11 @@ window.gerarDRE = function(){
         "Outras despesas".
     */
     const tiposDRE = {
-
-        impostos:
-            new Set([
-                'simples nacional/impostos'
-            ]),
-
-        pessoal:
-            new Set([
-                'salarios',
-                'bonificacao/gratificacao',
-                'comissao'
-            ]),
-
-        administrativo:
-            new Set([
-                'advogado',
-                'agua e saneamento',
-                'alarme/seguranca',
-                'aluguel',
-                'cartao',
-                'contabilidade',
-                'energia eletrica',
-                'internet/telefone',
-                'iptu',
-                'limpeza/manutencao',
-                'marketing/anuncios',
-                'plano de saude',
-                'seguros',
-                'software/erp'
-            ]),
-
-        materiaPrima:
-            new Set([
-                'materia prima/estoque'
-            ]),
-
-        veiculos:
-            new Set([
-                'despesa veiculos',
-                'multa veiculos',
-                'ipva/licenciamento'
-            ])
+        impostos: new Set(['impostos','simples nacional/impostos','simples nacional']),
+        pessoal: new Set(['13º salario','13° salario','13 salario','13o salario','decimo terceiro','decimo terceiro salario','salario','salarios','bonificacao/gratificacao','bonificacao','gratificacao','rescisao','rescisoes','comissao','comissoes']),
+        administrativo: new Set(['agua e saneamento','alarme/seguranca','alarme e seguranca','alarme','seguranca','aluguel','cartao','contabilidade','energia','energia eletrica','telefone','internet','internet/telefone','telefone/internet','iptu','limpeza','manutencao','limpeza/manutencao','marketing','anuncios','marketing/anuncios','plano de saude','seguro','seguros','software','software/erp','viagens']),
+        materiaPrima: new Set(['materia prima/estoque','materia-prima/estoque','materia prima','materia-prima','estoque']),
+        veiculos: new Set(['ipva','multa veiculos','multa de veiculos','multas veiculos','licenciamento','licenciamentos','ipva/licenciamento','despesa veiculos','despesas veiculos','despesas de veiculos','despesa de veiculos'])
     };
 
     /* --------------------------------------------------------- */
@@ -2581,10 +2271,7 @@ window.gerarDRE = function(){
 
     function categoriaDespesaDRE(item){
 
-        const tipo =
-            normalizarTipoContaDRE(
-                item.tipoConta
-            );
+        const tipo = relNorm(item.tipoConta).replace(/\s*\/\s*/g,'/');
 
         if(
             tiposDRE.impostos.has(tipo)
@@ -2624,14 +2311,7 @@ window.gerarDRE = function(){
     /* Soma valores de um conjunto de itens da DRE. */
     /* --------------------------------------------------------- */
 
-    function somarItensDRE(lista){
-        return (lista || [])
-            .reduce(
-                (total,item)=>
-                    total + numDRE(item.valor),
-                0
-            );
-    }
+    function somarItensDRE(lista){ return relSomar(lista || []); }
 
     /* --------------------------------------------------------- */
     /* calcularResumoDRE */
@@ -2640,30 +2320,10 @@ window.gerarDRE = function(){
 
     function calcularResumoDRE(lista){
 
-        /*
-            RECEITA:
-            mantém a lógica atual do DRE:
-            somente contas a receber já marcadas como Recebido.
-
-            DESPESAS:
-            seguem Tipo de Conta + período, exatamente como
-            solicitado, independentemente do status.
-            Isso faz os totais baterem com o relatório
-            "Tipo de Conta" para o mesmo período.
-        */
-        const receitas =
-            (lista || [])
-            .filter(item =>
-                item.tipo === 'Receber'
-                &&
-                item.status === 'Recebido'
-            );
-
-        const despesas =
-            (lista || [])
-            .filter(item =>
-                item.tipo === 'Pagar'
-            );
+        /* A soma usa apenas baixas efetivas e exclui compras no cartão.
+           Cada saída entra em exatamente um grupo de despesas. */
+        const receitas=(lista||[]).filter(x=>relBaixado(x)&&relTipo(x)==='receber'&&!relEhCompraCartao(x));
+        const despesas=(lista||[]).filter(x=>relBaixado(x)&&relTipo(x)==='pagar'&&!relEhCompraCartao(x));
 
         const receitaBruta =
             somarItensDRE(
@@ -2794,15 +2454,9 @@ window.gerarDRE = function(){
         const resultadoOperacional =
             lucroBruto - despesasOperacionais;
 
-        const lucroLiquido =
-            resultadoOperacional;
+        const lucroLiquido = (relCentavos(receitaBruta)-despesas.reduce((t,x)=>t+relCentavos(x.valor),0))/100;
 
-        const totalSaidas =
-            impostos
-            +
-            custos
-            +
-            despesasOperacionais;
+        const totalSaidas = relSomar(despesas);
 
         /*
             Ordem fixa de exibição, conforme solicitado.
@@ -2971,25 +2625,8 @@ window.gerarDRE = function(){
                 fimAnterior
             );
 
-        const dadosAnterior =
-            (db.financeiro || [])
-            .filter(item=>{
-
-                const data =
-                    item.vencimento
-                    ||
-                    '';
-
-                if(!data){
-                    return false;
-                }
-
-                return (
-                    data >= inicioAnteriorISO
-                    &&
-                    data <= fimAnteriorISO
-                );
-            });
+        // O comparativo usa exatamente o mesmo critério da base atual.
+        const dadosAnterior = relRealizados(inicioAnteriorISO,fimAnteriorISO);
 
         const resumoAnterior =
             calcularResumoDRE(
@@ -3297,6 +2934,7 @@ window.gerarDRE = function(){
             ">
                 ${formatarMoeda(atual)}
             </div>
+            <div style="font-size:11px;color:#64748b;margin-top:4px">Anterior: ${formatarMoeda(anterior)}</div>
 
             <div style="
                 margin-top:6px;
@@ -3314,7 +2952,7 @@ window.gerarDRE = function(){
     }
 
     const maiorGrupo =
-        gruposOrdenados
+        [{nome:'Impostos / Deduções',valor:impostos},{nome:'Matéria prima',valor:custos},...gruposOrdenados]
         .slice()
         .sort(
             (a,b)=>
@@ -3348,7 +2986,7 @@ window.gerarDRE = function(){
             ${
                 maiorGrupo
                 ?
-                `O maior grupo de despesas operacionais foi
+                `O maior grupo de despesas foi
                 <strong>${escDRE(maiorGrupo.nome)}</strong>,
                 totalizando
                 <strong>${formatarMoeda(maiorGrupo.valor)}</strong>.`
@@ -3369,7 +3007,7 @@ window.gerarDRE = function(){
             ${
                 maiorGrupo
                 ?
-                `O maior grupo de despesas operacionais foi
+                `O maior grupo de despesas foi
                 <strong>${escDRE(maiorGrupo.nome)}</strong>.`
                 :
                 ''
@@ -3380,7 +3018,7 @@ window.gerarDRE = function(){
     let html =
         getCabecalhoRelatorio(
             'DRE GERENCIAL'
-        );
+        ) + relAvisoBaixas();
 
     html += `
 
@@ -3452,380 +3090,32 @@ window.gerarDRE = function(){
         gap:12px;
         margin-bottom:18px;
     ">
-        ${cardKPIDRE(
-            'Receita Bruta',
-            formatarMoeda(receitaBruta),
-            'Recebimentos efetivamente realizados',
-            '#15803d',
-            '💰'
-        )}
-
-        ${cardKPIDRE(
-            'Receita Líquida',
-            formatarMoeda(receitaLiquida),
-            `Após ${formatarMoeda(impostos)} em deduções`,
-            '#047857',
-            '🧾'
-        )}
-
-        ${cardKPIDRE(
-            'Lucro Bruto',
-            formatarMoeda(lucroBruto),
-            `Margem bruta de ${margemBruta.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}%`,
-            lucroBruto >= 0 ? '#2563eb' : '#dc2626',
-            '📈'
-        )}
-
-        ${cardKPIDRE(
-            'Despesas Operacionais',
-            formatarMoeda(despesasOperacionais),
-            `${percentualDRE(despesasOperacionais,receitaBruta)} da receita bruta`,
-            '#b45309',
-            '💳'
-        )}
-
-        ${cardKPIDRE(
-            'Lucro Líquido',
-            formatarMoeda(lucroLiquido),
-            positivo ? 'Resultado final positivo' : 'Resultado final negativo',
-            corResultado,
-            positivo ? '✅' : '⚠️'
-        )}
-
-        ${cardKPIDRE(
-            'Margem Líquida',
-            `${margemLiquida.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}%`,
-            'Lucro líquido ÷ receita bruta',
-            corResultado,
-            '🎯'
-        )}
+        ${cardKPIDRE('Total recebido',formatarMoeda(receitaBruta),'Baixas de recebimento','#15803d','💰')}
+        ${cardKPIDRE('Total pago',formatarMoeda(totalSaidas),'Baixas de pagamento, sem compras no cartão','#dc2626','💳')}
+        ${cardKPIDRE(positivo?'Lucro líquido':'Prejuízo líquido',formatarMoeda(lucroLiquido),'Recebido menos pago',corResultado,positivo?'✅':'⚠️')}
     </div>
 
-    <div style="
-        display:grid;
-        grid-template-columns:minmax(0,1.45fr) minmax(280px,.75fr);
-        gap:16px;
-        align-items:start;
-        margin-bottom:18px;
-    ">
-        <div style="
-            background:#fff;
-            border:1px solid #e5e7eb;
-            border-radius:18px;
-            overflow:hidden;
-            box-shadow:0 6px 18px rgba(15,23,42,.04);
-            page-break-inside:avoid;
-        ">
-            <div style="
-                padding:16px 18px;
-                background:#0f172a;
-                color:#fff;
-                display:flex;
-                justify-content:space-between;
-                align-items:center;
-                gap:15px;
-            ">
-                <div>
-                    <div style="font-size:15px;font-weight:900;">
-                        Estrutura do DRE
-                    </div>
-                    <div style="font-size:10.5px;color:#cbd5e1;margin-top:3px;">
-                        Receitas, deduções, custos e despesas do período
-                    </div>
-                </div>
-                <div style="font-size:20px;">📊</div>
-            </div>
-
-            ${linhaDRE(
-                '(+) Receita Bruta',
-                receitaBruta,
-                {
-                    principal:true,
-                    cor:'#15803d'
-                }
-            )}
-
-            ${linhaDRE(
-                '(-) Impostos / Deduções',
-                -impostos,
-                {
-                    negativo:true,
-                    indent:14
-                }
-            )}
-
-            ${linhaDRE(
-                '(=) Receita Líquida',
-                receitaLiquida,
-                {
-                    destaque:true,
-                    cor:'#047857'
-                }
-            )}
-
-            ${linhaDRE(
-                '(-) Matéria prima',
-                -custos,
-                {
-                    negativo:true,
-                    indent:14
-                }
-            )}
-
-            ${linhaDRE(
-                '(=) Lucro Bruto',
-                lucroBruto,
-                {
-                    destaque:true,
-                    cor:lucroBruto >= 0 ? '#2563eb' : '#dc2626'
-                }
-            )}
-
-            <div style="
-                padding:10px 18px;
-                background:#f8fafc;
-                border-top:1px solid #e2e8f0;
-                color:#334155;
-                font-size:10.5px;
-                font-weight:900;
-                letter-spacing:.08em;
-                text-transform:uppercase;
-            ">
-                Despesas Operacionais
-            </div>
-
-            ${
-                gruposOrdenados.length
-                ?
-                gruposOrdenados
-                .map(grupo=>
-                    linhaDRE(
-                        `(-) ${escDRE(grupo.nome)}`,
-                        -grupo.valor,
-                        {
-                            negativo:true,
-                            indent:14
-                        }
-                    )
-                )
-                .join('')
-                :
-                linhaDRE(
-                    'Nenhuma despesa operacional registrada',
-                    0,
-                    {
-                        indent:14
-                    }
-                )
-            }
-
-            ${linhaDRE(
-                '(=) Resultado Operacional',
-                lucroLiquido,
-                {
-                    destaque:true,
-                    cor:corResultado
-                }
-            )}
-
-            <div style="
-                display:flex;
-                justify-content:space-between;
-                align-items:center;
-                gap:15px;
-                padding:18px;
-                background:${fundoResultado};
-                border-top:2px solid ${corResultado};
-            ">
-                <div>
-                    <div style="
-                        font-size:11px;
-                        color:#64748b;
-                        text-transform:uppercase;
-                        letter-spacing:.08em;
-                        font-weight:900;
-                    ">
-                        Resultado Final
-                    </div>
-                    <div style="
-                        font-size:17px;
-                        font-weight:900;
-                        color:#111827;
-                        margin-top:3px;
-                    ">
-                        LUCRO LÍQUIDO
-                    </div>
-                </div>
-
-                <div style="
-                    font-size:23px;
-                    font-weight:900;
-                    color:${corResultado};
-                    white-space:nowrap;
-                ">
-                    ${formatarMoeda(lucroLiquido)}
-                </div>
-            </div>
-        </div>
-
-        <div style="
-            display:flex;
-            flex-direction:column;
-            gap:16px;
-        ">
-            <div style="
-                background:#fff;
-                border:1px solid #e5e7eb;
-                border-radius:18px;
-                padding:18px;
-                box-shadow:0 6px 18px rgba(15,23,42,.04);
-                page-break-inside:avoid;
-            ">
-                <div style="
-                    font-size:14px;
-                    font-weight:900;
-                    color:#111827;
-                    margin-bottom:16px;
-                ">
-                    Indicadores do período
-                </div>
-
-                <div style="
-                    display:grid;
-                    grid-template-columns:1fr 1fr;
-                    gap:10px;
-                ">
-                    <div style="background:#f8fafc;border-radius:12px;padding:12px;">
-                        <div style="font-size:10px;color:#64748b;font-weight:800;">
-                            MARGEM BRUTA
-                        </div>
-                        <div style="font-size:18px;font-weight:900;margin-top:5px;color:#2563eb;">
-                            ${margemBruta.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}%
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc;border-radius:12px;padding:12px;">
-                        <div style="font-size:10px;color:#64748b;font-weight:800;">
-                            MARGEM LÍQUIDA
-                        </div>
-                        <div style="font-size:18px;font-weight:900;margin-top:5px;color:${corResultado};">
-                            ${margemLiquida.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}%
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc;border-radius:12px;padding:12px;">
-                        <div style="font-size:10px;color:#64748b;font-weight:800;">
-                            CUSTOS / RECEITA
-                        </div>
-                        <div style="font-size:18px;font-weight:900;margin-top:5px;color:#b45309;">
-                            ${percentualDRE(custos,receitaBruta)}
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc;border-radius:12px;padding:12px;">
-                        <div style="font-size:10px;color:#64748b;font-weight:800;">
-                            DESPESAS / RECEITA
-                        </div>
-                        <div style="font-size:18px;font-weight:900;margin-top:5px;color:#b45309;">
-                            ${percentualDRE(despesasOperacionais,receitaBruta)}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div style="
-                background:#fff;
-                border:1px solid #e5e7eb;
-                border-radius:18px;
-                padding:18px;
-                box-shadow:0 6px 18px rgba(15,23,42,.04);
-                page-break-inside:avoid;
-            ">
-                <div style="
-                    font-size:14px;
-                    font-weight:900;
-                    color:#111827;
-                    margin-bottom:16px;
-                ">
-                    Composição das despesas
-                </div>
-
-                ${(() => {
-                    const totalComposicao =
-                        totalSaidas;
-
-                    const categorias = [
-                        {
-                            nome:
-                                'Impostos / Deduções',
-                            valor:
-                                impostos,
-                            cor:
-                                '#dc2626'
-                        },
-                        {
-                            nome:
-                                'Pessoal e remunerações',
-                            valor:
-                                pessoal,
-                            cor:
-                                '#2563eb'
-                        },
-                        {
-                            nome:
-                                'Administrativo e serviços',
-                            valor:
-                                administrativo,
-                            cor:
-                                '#0891b2'
-                        },
-                        {
-                            nome:
-                                'Matéria prima',
-                            valor:
-                                custos,
-                            cor:
-                                '#d97706'
-                        },
-                        {
-                            nome:
-                                'Veículos',
-                            valor:
-                                veiculos,
-                            cor:
-                                '#7c3aed'
-                        },
-                        {
-                            nome:
-                                'Outras despesas',
-                            valor:
-                                outrasDespesas,
-                            cor:
-                                '#be123c'
-                        }
-                    ];
-
-                    if(!(totalComposicao > 0)){
-                        return `<div style="color:#94a3b8;font-size:12px;">
-                            Nenhuma despesa ou imposto no período.
-                        </div>`;
-                    }
-
-                    return categorias
-                        .map(categoria=>
-                            barraIndicadorDRE(
-                                categoria.nome,
-                                categoria.valor,
-                                totalComposicao > 0
-                                    ? categoria.valor / totalComposicao * 100
-                                    : 0,
-                                categoria.cor
-                            )
-                        )
-                        .join('');
-                })()}
-            </div>
-        </div>
+    <!-- Estrutura gerencial: composição das despesas, sem duplicar categorias. -->
+    <div style="background:#fff;border:1px solid #e5e7eb;border-radius:18px;padding:18px;margin-bottom:18px;">
+        <div style="font-size:17px;font-weight:900;margin-bottom:12px;">Composição das despesas — Estrutura do DRE</div>
+        ${[
+            ['Impostos / Deduções',impostos,resumo.itensImpostos],
+            ['Pessoal e remunerações',pessoal,resumo.itensPessoal],
+            ['Administrativo e serviços',administrativo,resumo.itensAdministrativo],
+            ['Matéria prima',custos,resumo.itensMateriaPrima],
+            ['Veículos',veiculos,resumo.itensVeiculos],
+            ['Outras despesas',outrasDespesas,resumo.itensOutras]
+        ].map(([nome,valor,itens])=>{
+            const porTipo=new Map();
+            itens.forEach(x=>{const k=String(x.tipoConta||'Sem classificação').trim();porTipo.set(k,(porTipo.get(k)||0)+relCentavos(x.valor));});
+            return `<div style="padding:10px 0;border-bottom:1px solid #e5e7eb;break-inside:avoid;">
+                <div style="display:flex;justify-content:space-between;gap:12px;font-weight:800;"><span>${escDRE(nome)}</span><span style="color:#dc2626;white-space:nowrap">${formatarMoeda(valor)}</span></div>
+                <div style="height:6px;background:#f1f5f9;border-radius:5px;margin:7px 0"><div style="height:6px;background:#dc2626;border-radius:5px;width:${totalSaidas>0?Math.max(0,Math.min(100,valor/totalSaidas*100)):0}%"></div></div>
+                <div style="font-size:11px;color:#64748b">${percentualDRE(valor,totalSaidas)} das despesas</div>
+                ${[...porTipo.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR')).map(([tipo,centavos])=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:12px;color:#475569"><span>${escDRE(tipo)}</span><span style="white-space:nowrap">${formatarMoeda(centavos/100)}</span></div>`).join('')}
+            </div>`;
+        }).join('')}
+        <div style="display:flex;justify-content:space-between;gap:12px;font-weight:900;padding-top:12px;color:#dc2626;">TOTAL PAGO <span>${formatarMoeda(totalSaidas)}</span></div>
     </div>
 
     ${
@@ -3950,21 +3240,8 @@ window.gerarDRE = function(){
         </div>
     </div>
 
-    <div style="
-        background:#fffbeb;
-        border:1px solid #fde68a;
-        color:#92400e;
-        border-radius:12px;
-        padding:11px 14px;
-        margin-bottom:18px;
-        font-size:10.5px;
-        line-height:1.5;
-        page-break-inside:avoid;
-    ">
-        <strong>Observação:</strong>
-        este DRE é gerencial e utiliza somente lançamentos financeiros com status
-        <strong>Recebido</strong> e <strong>Pago</strong> dentro do período selecionado.
-    </div>
+    <!-- Observação fixa removida conforme solicitado; cálculos preservados. -->
+
 
     <div style="
         display:flex;
@@ -4030,23 +3307,17 @@ window.logoRelatorio = function(){
 /* ========================================================= */
 
 window.getCabecalhoRelatorio =
-function(titulo){
+function(titulo, forcarCompacto = false){
 
-    const inicio =
-        document.getElementById(
-            'relatorio-inicio'
-        )?.value || '-';
-
-    const fim =
-        document.getElementById(
-            'relatorio-fim'
-        )?.value || '-';
+    const mesProjecao=document.getElementById('relatorio-mes-projecao')?.value;
+    const inicio=mesProjecao?mesProjecao+'-01':document.getElementById('relatorio-inicio')?.value||'-';
+    const fim=mesProjecao?mesProjecao+'-'+new Date(+mesProjecao.slice(0,4),+mesProjecao.slice(5),0).getDate():document.getElementById('relatorio-fim')?.value||'-';
 
     return `
 
 <div id="print-area">
 
-<div class="report-container">
+<div class="report-container${(forcarCompacto || !/^DRE\b/i.test(titulo)) ? ' rel-financeiro-compacto' : ''}${['FLUXO DE CAIXA','CONTAS A PAGAR','CONTAS A RECEBER','CONTAS PAGAS','CONTAS RECEBIDAS'].includes(titulo) ? ' rel-tabela-quatro' : ''}">
 
     <div class="report-header">
 
@@ -4182,11 +3453,18 @@ async function(){
             copiaImpressao.querySelectorAll('thead tr').forEach(tr=>tr.querySelector('th')?.remove());
         }
         copiaImpressao.querySelectorAll('.rel-controle-selecao').forEach(x=>x.remove());
-        const totalArea=copiaImpressao.querySelector('.stat-value');
+        const totalArea=copiaImpressao.querySelector('#rel-kpi-total .report-card > div:last-child');
         if(totalArea && areaOriginal?.querySelector('.rel-marcar')){
-            const soma=[...areaOriginal.querySelectorAll('tr.rel-selecionavel')].filter(tr=>tr.querySelector('.rel-marcar')?.checked).reduce((n,tr)=>n+Number(tr.dataset.valor||0),0);
+            const soma=[...areaOriginal.querySelectorAll('tr.rel-selecionavel')].filter(tr=>tr.querySelector('.rel-marcar')?.checked).reduce((n,tr)=>n+relCentavos(tr.dataset.valor),0)/100;
             totalArea.textContent=relMoeda(soma);
+            const qtd=copiaImpressao.querySelector('#rel-kpi-quantidade .report-card > div:last-child');
+            if(qtd)qtd.textContent=String(copiaImpressao.querySelectorAll('tr.rel-selecionavel').length);
         }
+    }
+    // Identifica apenas os dois relatórios de contas em aberto na cópia de impressão.
+    const tituloImpressao = copiaImpressao?.querySelector('.report-title')?.textContent.trim();
+    if (['CONTAS A PAGAR', 'CONTAS A RECEBER'].includes(tituloImpressao)) {
+        copiaImpressao.querySelector('.report-container')?.classList.add('rel-contas-abertas');
     }
     const conteudo = copiaImpressao?.innerHTML;
 
@@ -4199,6 +3477,10 @@ const conteudoCorrigido =
             `src="${window.logoBase64}"`
         )
         : conteudo;
+    // Margens menores para relatórios compactos; DRE conserva suas margens.
+    // A classe permanece na cópia usada para imprimir pelo Chrome.
+    const impressaoCompacta = !!copiaImpressao?.querySelector('.rel-financeiro-compacto');
+
     /* ========================================================= */
     /* 21. FINALIZAÇÃO DO HTML DOS RELATÓRIOS                  */
     /* ========================================================= */
@@ -4295,7 +3577,7 @@ tbody tr:nth-child(even){
 
     size:A4;
 
-    margin:15mm;
+    margin:${impressaoCompacta ? '9mm' : '15mm'};
 
 }
 
@@ -4310,12 +3592,33 @@ tbody tr:nth-child(even){
     }
 
     #print-area{
-
         box-shadow:none;
-
         padding:0;
-
+        width:100% !important;
+        min-width:0 !important;
+        max-width:100% !important;
     }
+    /* Ajuste apenas na impressão: todas as colunas cabem na largura útil do A4. */
+    *, *::before, *::after { box-sizing:border-box; }
+    .report-container { padding:0 !important; min-width:0 !important; max-width:100% !important; overflow:visible !important; }
+    table { table-layout:fixed !important; width:100% !important; min-width:0 !important; max-width:100% !important; }
+    th, td { padding:8px 5px !important; font-size:10px !important; white-space:normal !important; overflow-wrap:anywhere; min-width:0 !important; }
+    tr { break-inside:avoid; }
+    thead { display:table-header-group; }
+    .report-header { gap:10px !important; }
+    .report-title { font-size:24px !important; }
+    button { display:none !important; }
+    /* Legibilidade exclusiva de Contas a Pagar e Contas a Receber.
+       Mantém margens, espaçamentos e demais relatórios intactos. */
+    #print-area .rel-contas-abertas th,
+    #print-area .rel-contas-abertas td { font-size:14px !important; }
+    #print-area .rel-contas-abertas th { font-size:14px !important; }
+    #print-area .rel-contas-abertas .report-title { font-size:23px !important; }
+    #print-area .rel-contas-abertas .report-meta { font-size:13px !important; }
+    #print-area .rel-contas-abertas .report-card > div:first-child { font-size:14px !important; }
+    #print-area .rel-contas-abertas .report-card > div:last-child { font-size:20px !important; }
+    #print-area .rel-contas-abertas .assinatura-text { font-size:13px !important; }
+
 
 }
 
@@ -4740,6 +4043,229 @@ body{
 
 }
 
+
+/* ========================================================= */
+/* 22.11 RELATÓRIOS FINANCEIROS COMPACTOS                     */
+/* ========================================================= */
+/*
+    Aplica-se aos relatórios em geral, exceto ao DRE.
+    Não altera dados, filtros, ordenação, seleção ou cálculos.
+    Relatórios específicos preservam suas colunas próprias.
+    A impressão aproveita a largura útil da folha, com linhas
+    menores, cabeçalho repetido e sem espaços de botões vazios.
+*/
+
+#print-area .rel-financeiro-compacto {
+    padding: 18px;
+    border-radius: 12px;
+}
+
+#print-area .rel-financeiro-compacto .report-header {
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+}
+
+#print-area .rel-financeiro-compacto .report-header-left img {
+    width: 65px !important;
+    max-height: 52px;
+    object-fit: contain;
+}
+
+#print-area .rel-financeiro-compacto .report-title {
+    font-size: 21px;
+    margin-bottom: 3px;
+}
+
+#print-area .rel-financeiro-compacto .report-meta {
+    gap: 2px;
+    font-size: 11px;
+}
+
+#print-area .rel-financeiro-compacto .rel-financeiro-kpis {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) !important;
+    gap: 8px !important;
+    margin-bottom: 10px !important;
+}
+
+#print-area .rel-financeiro-compacto .report-card {
+    padding: 7px 11px;
+    border-radius: 6px;
+    box-shadow: none;
+}
+
+#print-area .rel-financeiro-compacto .report-card > div:first-child {
+    font-size: 10px !important;
+    margin-bottom: 2px !important;
+}
+
+#print-area .rel-financeiro-compacto .report-card > div:last-child {
+    font-size: 20px !important;
+    line-height: 1.15;
+}
+
+/* O invólucro da tabela não deve recortar linhas entre páginas. */
+#print-area .rel-financeiro-compacto > div:has(> table) {
+    border-radius: 4px !important;
+    overflow: visible !important;
+}
+
+#print-area .rel-financeiro-compacto table {
+    margin-top: 0;
+    border-radius: 0;
+    overflow: visible;
+    table-layout: fixed;
+}
+
+#print-area .rel-financeiro-compacto th,
+#print-area .rel-financeiro-compacto td {
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+/* Descrição ocupa a maior parte da tabela; datas e valores ficam
+   alinhados e legíveis. A coluna de seleção é removida na impressão. */
+#print-area .rel-financeiro-compacto th { width: auto; }
+/* Distribuição das quatro colunas financeiras. A seleção extra
+   aparece somente na tela e é retirada da cópia de impressão. */
+#print-area .rel-tabela-quatro th:nth-last-child(4) { width: 17%; }
+#print-area .rel-tabela-quatro th:nth-last-child(3) { width: 36%; }
+#print-area .rel-tabela-quatro th:nth-last-child(2) { width: 30%; }
+#print-area .rel-tabela-quatro th:last-child { width: 17%; }
+#print-area .rel-tabela-quatro table:has(.rel-marcar) th:first-child { width: 9%; }
+#print-area .rel-tabela-quatro table:has(.rel-marcar) th:nth-last-child(3) { width: 30%; }
+#print-area .rel-tabela-quatro table:has(.rel-marcar) th:nth-last-child(2) { width: 27%; }
+#print-area .rel-financeiro-compacto .rel-kpis-tres { grid-template-columns: repeat(3,minmax(0,1fr)) !important; }
+#print-area .rel-financeiro-compacto .rel-subtitulo-compacto { padding: 6px 10px !important; margin-top: 12px !important; margin-bottom: 5px !important; gap: 5px !important; }
+#print-area .rel-financeiro-compacto .rel-subtitulo-compacto div { font-size: 12px !important; }
+#print-area .rel-financeiro-compacto > div:has(> .report-card) { gap: 8px !important; margin: 8px 0 !important; }
+
+/* Separação discreta e mais visível entre lançamentos, sem aumentar
+   a fonte nem voltar ao espaçamento excessivo da versão original. */
+#print-area .rel-financeiro-compacto tbody td {
+    border-bottom: 1px solid #94a3b8 !important;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+#print-area .rel-financeiro-compacto th:last-child,
+#print-area .rel-financeiro-compacto td:last-child:not([colspan]) {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#print-area .rel-financeiro-compacto .rel-financeiro-acoes {
+    margin-top: 10px !important;
+}
+
+#print-area .rel-financeiro-compacto .report-footer {
+    /* Reserva espaco para assinatura manual sem ampliar o cabecalho. */
+    margin-top: 48px;
+    gap: 30px;
+}
+
+@media print {
+    /* Mantém o tamanho de letra de impressão anterior (10px).
+       A economia de papel vem principalmente do espaçamento. */
+    #print-area .rel-financeiro-compacto {
+        padding: 0 !important;
+        overflow: visible !important;
+        box-shadow: none !important;
+        border-radius: 0;
+    }
+
+    #print-area .rel-financeiro-compacto .report-header {
+        gap: 10px !important;
+        margin-bottom: 6px;
+        padding-bottom: 5px;
+        break-inside: avoid;
+    }
+
+    #print-area .rel-financeiro-compacto .report-header-left img {
+        width: 52px !important;
+        max-height: 38px;
+    }
+
+    #print-area .rel-financeiro-compacto .report-title {
+        font-size: 16px !important;
+        margin-bottom: 1px;
+    }
+
+    #print-area .rel-financeiro-compacto .report-meta {
+        font-size: 10px;
+        gap: 1px;
+    }
+
+    #print-area .rel-financeiro-compacto .rel-financeiro-kpis {
+        gap: 6px !important;
+        margin-bottom: 6px !important;
+        break-inside: avoid;
+    }
+
+    #print-area .rel-financeiro-compacto .report-card {
+        padding: 4px 8px;
+    }
+
+    #print-area .rel-financeiro-compacto .report-card > div:last-child {
+        font-size: 15px !important;
+    }
+
+    #print-area .rel-financeiro-compacto th,
+    #print-area .rel-financeiro-compacto td {
+        padding: 4px 5px !important;
+        font-size: 10px !important;
+        line-height: 1.15;
+    }
+
+    #print-area .rel-financeiro-compacto td[colspan] {
+        padding: 6px !important;
+    }
+
+    #print-area .rel-financeiro-compacto th {
+        letter-spacing: 0;
+    }
+
+    #print-area .rel-financeiro-compacto td:last-child:not([colspan]) {
+        white-space: nowrap !important;
+    }
+
+    #print-area .rel-financeiro-compacto thead {
+        display: table-header-group;
+    }
+
+    #print-area .rel-financeiro-compacto tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    #print-area .rel-financeiro-compacto .rel-financeiro-acoes {
+        display: none !important;
+    }
+
+    #print-area .rel-financeiro-compacto .report-footer {
+        /* Espaco para assinar a mao; mantem as assinaturas juntas. */
+        margin-top: 0;
+        padding-top: 42px;
+        gap: 30px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    #print-area .rel-financeiro-compacto .assinatura-line {
+        margin-bottom: 3px;
+    }
+
+    #print-area .rel-financeiro-compacto .assinatura-text {
+        font-size: 10px;
+    }
+}
+
 `;
 
     document.head.appendChild(
@@ -4794,7 +4320,7 @@ window.relMarcarTodos=function(marcar){document.querySelectorAll('#resultado-rel
 window.relAtualizarSelecao=function(){
     const linhas=[...document.querySelectorAll('#resultado-relatorio tr.rel-selecionavel')];
     const selecionadas=linhas.filter(x=>x.querySelector('input.rel-marcar')?.checked);
-    const total=selecionadas.reduce((s,x)=>s+Number(x.dataset.valor||0),0);
+    const total=selecionadas.reduce((s,x)=>s+relCentavos(x.dataset.valor),0)/100;
     const quantidade=selecionadas.length;
     const rodape=document.getElementById('rel-total-selecionado');
     if(rodape)rodape.textContent=`Selecionados: ${quantidade} lançamento(s) — ${relMoeda(total)}`;
@@ -4802,4 +4328,21 @@ window.relAtualizarSelecao=function(){
     if(valorTopo)valorTopo.textContent=relMoeda(total);
     const quantidadeTopo=document.querySelector('#rel-kpi-quantidade .report-card > div:last-child');
     if(quantidadeTopo)quantidadeTopo.textContent=String(quantidade);
+};
+
+/* Relatório independente: filtros opcionais, por vencimento, sem alterar outros relatórios. */
+window.gerarRelatorioComissoes=function(){
+    const [inicio,fim]=relLimites();
+    const filtro=document.getElementById('relatorio-comissionado')?.value||'';
+    const lista=Array.isArray(db.comissionados)?db.comissionados:[];
+    const dados=relFinanceiro().filter(l=>relTipo(l)==='pagar'&&relNorm(l.tipoConta)==='comissao'
+        &&(!inicio&&!fim||relDentro(l.vencimento,inicio,fim))
+        &&(!filtro||(filtro==='__sem_vinculo__'?!l.comissionadoId:String(l.comissionadoId||'')===filtro)))
+        .sort((a,b)=>String(a.vencimento||'').localeCompare(String(b.vencimento||'')));
+    const nome=l=>lista.find(c=>String(c.id)===String(l.comissionadoId||''))?.nome||(l.comissionadoId?l.nome||'Cadastro indisponível':(l.nome?l.nome+' (sem vínculo)':'Sem comissionado vinculado'));
+    const selecionado=lista.find(c=>String(c.id)===filtro);
+    relFinalizar('RELATÓRIO DE COMISSÕES',[
+        ['COMISSIONADO',relEsc(selecionado?.nome||(filtro==='__sem_vinculo__'?'Sem vínculo':'Todos'))],
+        ['TOTAL',relMoeda(relSomar(dados))]
+    ],['Vencimento','Descrição','Comissionado','Status','Valor'],dados.map(l=>`<tr><td>${relEsc(formatarData(l.vencimento))}</td><td>${relEsc(l.descricao||'-')}</td><td>${relEsc(nome(l))}</td><td>${relEsc(l.status||'-')}</td><td>${relMoeda(relNumero(l.valor))}</td></tr>`).join(''));
 };

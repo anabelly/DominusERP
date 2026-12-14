@@ -794,6 +794,9 @@ window.salvarNovoProduto = function () {
             new Date().toISOString()
     };
 
+    // Fotografia da entrada manual para o Giro de Estoque: futuras edições e
+    // somas de XML não alteram a quantidade nem o valor originalmente cadastrados.
+    produto.entradaManualOriginal = {...produto};
     db.produtos.push(produto);
 
     save();
@@ -4934,6 +4937,18 @@ function registrarHistoricoImportacaoXML(
                 valorUnitario: Number(produto.valor || 0),
                 valorTotal: Number(produto.valorTotal || 0)
             })),
+
+        // O Giro usa o que efetivamente foi conferido e entrou no estoque.
+        // O campo itens acima permanece intacto para o Relatório de Compras.
+        entradasEstoque: sessao.conferidos.map((produto,indice)=>({
+            codigo: String(sessao.itens[indice]?.codigoXML||''),
+            descricao: produto.descricao,
+            tipo: produto.tipo,
+            fornecedor: produto.fornecedor || sessao.fornecedor.nome,
+            quantidade: Number(produto.quantidade||0),
+            valorUnitario: Number(produto.valor||0),
+            valorTotal: Math.round(Number(produto.quantidade||0)*Number(produto.valor||0)*100)/100
+        })),
 
         quantidadeDuplicatas:
             sessao.duplicatas.length,

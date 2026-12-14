@@ -1221,6 +1221,10 @@ function montarHTMLTermoServico(
         :
         [];
 
+    // A declaração padrão é impressa junto às assinaturas, sem repetir nas observações.
+    const declaracaoRecebimento = 'Declaro que os produtos e/ou serviços descritos neste comprovante foram devidamente entregues/executados.';
+    const observacoesOS = String(termo.observacoes || "").split(declaracaoRecebimento).join("").trim();
+
     const itensHTML =
         itens.length
             ?
@@ -1675,7 +1679,7 @@ function montarHTMLTermoServico(
         </div>
 
         ${
-            termo.observacoes
+            observacoesOS
                 ?
                 `
                     <div class="term-note">
@@ -1686,7 +1690,7 @@ function montarHTMLTermoServico(
 
                         <div>
                             ${escaparHTMLTermoServico(
-                                termo.observacoes
+                                observacoesOS
                             )}
                         </div>
 
@@ -1849,6 +1853,9 @@ function montarHTMLTermoServico(
             </div>
 
         </div>
+
+        <!-- Declaração obrigatória próxima das assinaturas. -->
+        <p class="term-declaration">${declaracaoRecebimento}</p>
 
         <div class="term-signatures">
 
@@ -2205,6 +2212,49 @@ function estilosTermoServico() {
             break-inside:avoid;
             page-break-inside:avoid;
         }
+
+        /* ===================================================== */
+        /* MODELO COMPACTO: menos espaço, texto legível em A4.   */
+        /* Não altera campos, dados, cálculos ou ações do ERP.   */
+        /* As linhas podem continuar em outra folha se preciso. */
+        /* ===================================================== */
+        .term-page{max-width:794px;padding:12px;font-size:13px;line-height:1.25;}
+        .term-top-grid{gap:4px;margin-top:5px;}
+        .term-info-card,.term-field{padding:3px 6px;border-radius:5px;min-width:0;overflow-wrap:anywhere;}
+        .term-label{font-size:10px;letter-spacing:0;margin-bottom:1px;line-height:1.1;}
+        .term-info-card strong,.term-field strong{font-size:13px;line-height:1.2;}
+        .term-section{margin-top:5px;padding:6px;border-radius:6px;}
+        .term-section-title{font-size:14px;margin-bottom:4px;}
+        /* Quadros flexíveis em linhas: sem colunas estreitas ou texto cortado. */
+        .term-client-grid{display:flex;flex-wrap:wrap;gap:3px;}
+        .term-client-grid .term-field{flex:1 0 22%;max-width:100%;}
+        .term-client-grid .term-span-2{flex-basis:45%;}
+        .term-client-grid .term-span-4{flex-basis:100%;}
+        .term-client-grid .term-field:last-child{flex-basis:100%;}
+        .term-table-wrap{overflow:visible;border-radius:4px;}
+        .term-table th,.term-table td{padding:3px 5px;font-size:12px;line-height:1.2;}
+        .term-table thead{display:table-header-group;}
+        .term-table tr{break-inside:avoid;page-break-inside:avoid;}
+        .term-item-title{font-weight:600;line-height:1.2;overflow-wrap:anywhere;}
+        .term-item-sub{margin-top:0;font-size:11px;line-height:1.15;}
+        .term-num{width:35px;}.term-qtd{width:45px;}
+        .term-install-address,.term-note{margin-top:4px;padding:3px 6px;font-size:12px;line-height:1.2;}
+        .term-intro{font-size:12px;margin:0 0 2px;}
+        .term-check-list{font-size:12px;line-height:1.25;padding-left:17px;}
+        .term-consider{margin-top:4px;padding-top:3px;}
+        .term-consider-title{font-size:12px;margin-bottom:2px;}
+        .term-choice{font-size:12px;line-height:1.2;margin:3px 0;gap:4px;}
+        .term-box{width:12px;height:12px;flex-basis:12px;}
+        .term-restrictions{min-height:25px;margin-top:3px;padding:3px;font-size:12px;}
+        .term-rating-row{grid-template-columns:minmax(0,1fr) 65px 58px 58px;gap:3px;padding:3px 4px;font-size:12px;}
+        .term-receiver-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;}
+        .term-receiver-grid .term-line-field:nth-child(2){grid-column:span 2;}
+        .term-receiver-grid .term-line-field:nth-child(3){grid-column:span 2;}
+        .term-receiver-grid .term-line-field:nth-child(4){grid-column:span 2;}
+        .term-line-field{min-height:24px;padding:2px;font-size:12px;}
+        .term-declaration{margin:5px 0 0;font-size:12px;font-weight:600;line-height:1.25;}
+        .term-signatures{gap:35px;margin-top:32px;}
+        .term-signature{font-size:11px;padding-top:3px;}
 
         @media print{
 
@@ -4843,6 +4893,45 @@ alert(
 /* Abre um recibo em modo de visualização. */
 /* --------------------------------------------------------- */
 
+/* ========================================================= */
+/* ESTILOS COMPACTOS DO RECIBO — somente apresentação        */
+/* Compartilhados entre visualização e impressão A4.         */
+/* ========================================================= */
+function estilosReciboCompacto(){
+    return `
+        #print-recibo .rec-compact-section{
+            padding:6px !important;
+            margin-bottom:5px !important;
+            border-radius:6px !important;
+        }
+        #print-recibo .rec-compact-section > div:first-child{
+            font-size:14px !important;
+            margin-bottom:4px !important;
+        }
+        #print-recibo .rec-compact-section > div[style*="display:grid"] > div{
+            border:1px solid #dbe3ed;
+            border-radius:5px;
+            padding:4px 6px;
+            overflow-wrap:anywhere;
+            min-width:0;
+        }
+        #print-recibo table{table-layout:fixed;font-size:13px !important;}
+        #print-recibo th,#print-recibo td{padding:4px 5px !important;overflow-wrap:anywhere;}
+        #print-recibo th:nth-child(1){width:42px !important;}
+        #print-recibo th:nth-child(3){width:50px !important;}
+        #print-recibo th:nth-child(4),#print-recibo th:nth-child(5){width:95px !important;}
+        #print-recibo thead{display:table-header-group;}
+        #print-recibo tr{break-inside:avoid;page-break-inside:avoid;}
+        #print-recibo .rec-compact-section > div[style*="justify-content:flex-end"]{margin-top:5px !important;}
+        #print-recibo .rec-compact-note{break-inside:avoid;page-break-inside:avoid;}
+        #print-recibo .rec-compact-note > div:last-child{font-size:13px !important;}
+        #print-recibo #assinaturas{break-inside:avoid;page-break-inside:avoid;}
+        @media print{
+            #print-recibo{width:100%;padding:0 !important;}
+        }
+    `;
+}
+
 window.visualizarRecibo = function(index){
 
 const r = db.recibos[index];
@@ -4867,7 +4956,7 @@ itensHTML += `
 <tr>
 
 <td style="
-padding:12px;
+padding:4px 6px;
 border-bottom:1px solid #d1d5db;
 text-align:center;
 ">
@@ -4877,10 +4966,10 @@ ${i+1}
 </td>
 
 <td style="
-padding:12px;
+padding:4px 6px;
 border-bottom:1px solid #d1d5db;
 white-space:pre-line;
-line-height:1.55;
+line-height:1.3;
 ">
 
 ${item.descricao || ''}
@@ -4888,7 +4977,7 @@ ${item.descricao || ''}
 </td>
 
 <td style="
-padding:12px;
+padding:4px 6px;
 border-bottom:1px solid #d1d5db;
 text-align:center;
 ">
@@ -4898,7 +4987,7 @@ ${item.qtd || 0}
 </td>
 
 <td style="
-padding:12px;
+padding:4px 6px;
 border-bottom:1px solid #d1d5db;
 text-align:center;
 ">
@@ -4908,7 +4997,7 @@ ${formatarMoeda(item.valor || 0)}
 </td>
 
 <td style="
-padding:12px;
+padding:4px 6px;
 border-bottom:1px solid #d1d5db;
 text-align:center;
 font-weight:700;
@@ -4940,11 +5029,12 @@ imprimirRecibo();
 
 body:`
 
+<style>${estilosReciboCompacto()}</style>
 <div
 id="print-recibo"
 style="
 background:#fff;
-padding:20px;
+padding:8px;
 font-family:Arial,sans-serif;
 color:#000;
 ">
@@ -5018,7 +5108,7 @@ ${formatarDataBR(r.data)}
 
 <!-- CLIENTE -->
 
-<div style="
+<div class="rec-compact-section" style="
 background:#f5f5f5;
 padding:14px;
 border-radius:14px;
@@ -5037,8 +5127,8 @@ Dados do Cliente
 
 <div style="
 display:grid;
-grid-template-columns:1fr 1fr;
-gap:10px 16px;
+grid-template-columns:repeat(4,minmax(0,1fr));
+gap:4px;
 line-height:1.35;
 font-size:12px;
 ">
@@ -5063,7 +5153,7 @@ ${r.ie || '-'}
 ${r.telefone || '-'}
 </div>
 
-<div style="grid-column:1/3;">
+<div style="grid-column:1/-1;">
 <b>Endereço:</b><br>
 ${r.endereco || '-'}
 </div>
@@ -5074,7 +5164,7 @@ ${r.endereco || '-'}
 
 <!-- PRODUTOS -->
 
-<div style="
+<div class="rec-compact-section" style="
 background:#f5f5f5;
 padding:16px;
 border-radius:14px;
@@ -5202,7 +5292,7 @@ ${formatarMoeda(r.total || 0)}
 
 <!-- OBSERVAÇÃO -->
 
-<div style="
+<div class="rec-compact-section rec-compact-note" style="
 background:#f5f5f5;
 padding:10px 14px;
 border-radius:12px;
@@ -5241,7 +5331,7 @@ style="
 display:flex;
 justify-content:space-between;
 gap:60px;
-margin-top:150px;
+margin-top:38px;
 ">
 
     <!-- CLIENTE -->
@@ -5436,7 +5526,7 @@ img{
 
     size:A4;
 
-    margin:12mm;
+    margin:8mm;
 
 }
 
@@ -5462,13 +5552,15 @@ img{
 
 }
 
+${estilosReciboCompacto()}
+
 </style>
 
 </head>
 
 <body>
 
-${conteudo}
+<div id="print-recibo">${conteudo}</div>
 
 <script>
 

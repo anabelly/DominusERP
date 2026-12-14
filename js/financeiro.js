@@ -1032,6 +1032,39 @@ window.alterarSemanaFinanceiro = function (
 /* Abre o cadastro de nova conta a pagar. */
 /* --------------------------------------------------------- */
 
+/* Altera somente o destinatário do lançamento quando o tipo é Comissão. */
+function ehComissaoFin(tipo){
+    return String(tipo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='comissao';
+}
+function listaComissionadosFin(){return Array.isArray(db.comissionados)?db.comissionados:[];}
+function configurarDestinatarioComissaoFin(tipoId,pessoaId,lanc={}){
+    const tipo=document.getElementById(tipoId),pessoa=document.getElementById(pessoaId);
+    if(!tipo||!pessoa)return;
+    const label=pessoa.parentElement.querySelector('label');
+    const fornecedores=pessoa.innerHTML;
+    let fornecedor=pessoa.value,comissionado=String(lanc.comissionadoId||'');
+    let modo=false;
+    function atualizar(){
+        const novo=ehComissaoFin(tipo.value);
+        if(modo)comissionado=pessoa.value;else fornecedor=pessoa.value;
+        if(novo){
+            label.textContent='Comissionados';
+            pessoa.innerHTML='<option value="">Selecione</option>'+listaComissionadosFin().filter(c=>c.ativo!==false||String(c.id)===String(lanc.comissionadoId||'')).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{sensitivity:'base'})).map(c=>`<option value="${escaparFin(c.id)}">${escaparFin(c.nome)}${c.ativo===false?' (inativo)':''}</option>`).join('');
+            pessoa.value=comissionado;
+        }else{
+            label.textContent='Fornecedor';pessoa.innerHTML=fornecedores;pessoa.value=fornecedor;
+        }
+        modo=novo;
+    }
+    tipo.addEventListener('change',atualizar);atualizar();
+}
+function destinatarioComissaoFin(tipo,valor){
+    if(!ehComissaoFin(tipo))return {nome:valor};
+    const c=listaComissionadosFin().find(x=>String(x.id)===String(valor));
+    if(!c){alert('Selecione um comissionado cadastrado.');return null;}
+    return {nome:c.nome,comissionadoId:c.id};
+}
+
 window.abrirContaPagar = function (
     dados = {}
 ) {
@@ -1060,6 +1093,20 @@ window.abrirContaPagar = function (
             step="0.01"
             id="fin-valor"
             value="${dados.valor || ''}">
+
+    </div>
+
+    <div>
+
+        <label>Tipo de Conta</label>
+
+        <select id="fin-tipo-conta">
+
+            ${tiposConta.map(t => `
+                <option value="${escaparFin(t)}" ${dados.tipoConta===t?'selected':''}>${escaparFin(t)}</option>
+            `).join('')}
+
+        </select>
 
     </div>
 
@@ -1107,20 +1154,6 @@ window.abrirContaPagar = function (
         <input
             type="date"
             id="fin-vencimento">
-
-    </div>
-
-    <div>
-
-        <label>Tipo de Conta</label>
-
-        <select id="fin-tipo-conta">
-
-            ${tiposConta.map(t => `
-                <option value="${escaparFin(t)}" ${dados.tipoConta===t?'selected':''}>${escaparFin(t)}</option>
-            `).join('')}
-
-        </select>
 
     </div>
 
@@ -1225,6 +1258,7 @@ window.abrirContaPagar = function (
             salvarContaPagar();
         }
     });
+    configurarDestinatarioComissaoFin('fin-tipo-conta','fin-fornecedor',dados);
 };
 
 /* ========================================================= */
@@ -1322,6 +1356,8 @@ window.darBaixaFinanceiro = async function(idx){
 
             onConfirm: async function(){
 
+            const dataBaixa=document.getElementById('fin-data-baixa')?.value;
+            if(!dataBaixa){alert('Informe a data efetiva da baixa.');return;}
             const forma=document.getElementById('fin-forma-baixa')?.value;
             if (!forma) { alert('Selecione a forma de pagamento ou recebimento.'); return; }
             if (lanc.tipo === 'Pagar') lanc.formaPagamento=forma;
@@ -1530,6 +1566,8 @@ value="${lanc.valor || ''}">
 </div>
 
 
+${lanc.tipo==='Pagar' ? `<div><label>Tipo de Conta</label>${selectTipoContaFinanceiro('fin-tipo-conta-editar',lanc.tipoConta)}</div>` : ''}
+
 <div>
 
 ${pessoaHTML}
@@ -1559,7 +1597,7 @@ value="${lanc.vencimento || ''}">
 
 </div>
 <div>${selectFormaFinanceiro('fin-forma-editar',formaFinanceiro(lanc),false)}</div>
-${lanc.tipo==='Pagar' ? `<div><label>Tipo de Conta</label>${selectTipoContaFinanceiro('fin-tipo-conta-editar',lanc.tipoConta)}</div>` : ''}
+
 
 
 
@@ -1583,14 +1621,21 @@ confirmText:'Salvar',
 onConfirm: async function(){
 
 
+    const destinatario = lanc.tipo==='Pagar' ? destinatarioComissaoFin(
+        document.getElementById('fin-tipo-conta-editar').value,
+        document.getElementById('fin-pessoa').value) : {nome:document.getElementById('fin-pessoa').value};
+    if(!destinatario)return;
     lanc.valor =
     Number(
         document.getElementById('fin-valor').value
     );
 
 
-    lanc.nome =
-    document.getElementById('fin-pessoa').value;
+    lanc.nome = destinatario.nome;
+    if(lanc.tipo==='Pagar'){
+        if(destinatario.comissionadoId) lanc.comissionadoId=destinatario.comissionadoId;
+        else delete lanc.comissionadoId;
+    }
 
 
     lanc.descricao =
@@ -1623,9 +1668,72 @@ onConfirm: async function(){
 
 
 });
-
+if(lanc.tipo==='Pagar') configurarDestinatarioComissaoFin('fin-tipo-conta-editar','fin-pessoa',lanc);
 
 };
+/* ========================================================= */
+/* 07.1 PROTEÇÃO CONTRA DUPLICIDADE NO CADASTRO MANUAL        */
+/* ========================================================= */
+/*
+    O banco em memória recebe os lançamentos antes de save() terminar.
+    Como save() é assíncrono, dois cliques rápidos poderiam inserir
+    a mesma conta (ou toda a sequência de recorrências) duas vezes.
+
+    A trava é compartilhada pelos cadastros de contas a pagar e receber.
+    Ela é ativada antes da primeira inserção e liberada somente após
+    o término do salvamento, inclusive se ocorrer uma exceção.
+    O botão Salvar também fica desabilitado durante esse intervalo.
+
+    Não comparamos valor, nome ou vencimento para bloquear cadastros:
+    contas legítimas com dados iguais continuam permitidas em novas
+    operações. Nenhum lançamento existente é excluído ou alterado.
+*/
+
+let cadastroManualFinanceiroEmAndamento = false;
+
+async function executarCadastroManualFinanceiro(gravacao) {
+
+    if (cadastroManualFinanceiroEmAndamento) {
+        return;
+    }
+
+    const campoOriginal = document.getElementById('fin-valor');
+    const botao = document.getElementById('modal-confirm');
+    const textoOriginal = botao?.innerText;
+    const estadoOriginal = botao?.disabled;
+
+    cadastroManualFinanceiroEmAndamento = true;
+
+    if (botao) {
+        botao.disabled = true;
+        botao.innerText = 'Salvando...';
+    }
+
+    try {
+        await gravacao();
+
+        /* Não fechar outro formulário aberto durante a gravação. */
+        if (document.getElementById('fin-valor') === campoOriginal) {
+            closeModal();
+            navigate('financeiro', false);
+        }
+    }
+    catch (erro) {
+        console.error('Erro no cadastro manual financeiro:', erro);
+        alert('Não foi possível confirmar o cadastro. Confira os lançamentos antes de tentar novamente.');
+    }
+    finally {
+        cadastroManualFinanceiroEmAndamento = false;
+
+        /* Restaurar apenas o botão do formulário original, se ainda existir. */
+        if (botao && document.getElementById('fin-valor') === campoOriginal) {
+            botao.disabled = estadoOriginal;
+            botao.innerText = textoOriginal;
+        }
+    }
+}
+
+
 /* ========================================================= */
 /* 08. SALVAR CONTA A PAGAR                                 */
 /* ========================================================= */
@@ -1640,11 +1748,15 @@ onConfirm: async function(){
 
 window.salvarContaPagar = async function () {
 
+    /* Ignorar nova tentativa enquanto o cadastro anterior está gravando. */
+    if (cadastroManualFinanceiroEmAndamento) {
+        return;
+    }
+
     const valor =
         Number(document.getElementById('fin-valor').value);
 
-    const nome =
-        document.getElementById('fin-fornecedor').value;
+    const destinatarioSelecionado = document.getElementById('fin-fornecedor').value;
 
     const descricao =
         document.getElementById('fin-desc').value;
@@ -1654,6 +1766,9 @@ window.salvarContaPagar = async function () {
 
     const tipoConta =
         document.getElementById('fin-tipo-conta').value;
+
+    const destinatario=destinatarioComissaoFin(tipoConta,destinatarioSelecionado);
+    if(!destinatario)return;
 
     const formaPagamento = document.getElementById('fin-forma')?.value || '';
 
@@ -1671,99 +1786,98 @@ window.salvarContaPagar = async function () {
         return;
     }
 
-    const dataBase = new Date(vencimento + 'T00:00:00');
+    await executarCadastroManualFinanceiro(async function () {
 
-    /* ===================================================== */
-    /* 08.1 RECORRÊNCIA ÚNICA                                */
-    /* ===================================================== */
-    if (recorrencia === 'Unica') {
-        db.financeiro.push({
-            tipo: 'Pagar',
-            valor,
-            nome,
-            descricao,
-            vencimento,
-            tipoConta,
-            formaPagamento,
-            status: 'Pendente'
-        });
-    }
+        const dataBase = new Date(vencimento + 'T00:00:00');
 
-    /* ===================================================== */
-    /* 08.2 RECORRÊNCIA SEMANAL                             */
-    /* ===================================================== */
-    if (recorrencia === 'Semanal') {
-
-        /* Ajusta a primeira data para o dia da semana escolhido. */
-        let primeiraData = new Date(dataBase);
-        while (primeiraData.getDay() !== diaSemana) {
-            primeiraData.setDate(primeiraData.getDate() + 1);
-        }
-
-        for (let i = 0; i < quantidade; i++) {
-            const data = new Date(primeiraData);
-            data.setDate(primeiraData.getDate() + i * 7);
-
+        /* ===================================================== */
+        /* 08.1 RECORRÊNCIA ÚNICA                                */
+        /* ===================================================== */
+        if (recorrencia === 'Unica') {
             db.financeiro.push({
                 tipo: 'Pagar',
                 valor,
-                nome,
+                ...destinatario,
                 descricao,
-                vencimento: data.toISOString().split('T')[0],
+                vencimento,
                 tipoConta,
-            formaPagamento,
+                formaPagamento,
                 status: 'Pendente'
             });
         }
-    }
 
-    /* ===================================================== */
-    /* 08.3 RECORRÊNCIA QUINZENAL                           */
-    /* ===================================================== */
-    if (recorrencia === 'Quinzenal') {
-        for (let i = 0; i < quantidade; i++) {
-            const data = new Date(dataBase);
-            data.setDate(dataBase.getDate() + i * 15);
+        /* ===================================================== */
+        /* 08.2 RECORRÊNCIA SEMANAL                             */
+        /* ===================================================== */
+        if (recorrencia === 'Semanal') {
 
-            db.financeiro.push({
-                tipo: 'Pagar',
-                valor,
-                nome,
-                descricao,
-                vencimento: data.toISOString().split('T')[0],
-                tipoConta,
-            formaPagamento,
-                status: 'Pendente'
-            });
+            /* Ajusta a primeira data para o dia da semana escolhido. */
+            let primeiraData = new Date(dataBase);
+            while (primeiraData.getDay() !== diaSemana) {
+                primeiraData.setDate(primeiraData.getDate() + 1);
+            }
+
+            for (let i = 0; i < quantidade; i++) {
+                const data = new Date(primeiraData);
+                data.setDate(primeiraData.getDate() + i * 7);
+
+                db.financeiro.push({
+                    tipo: 'Pagar',
+                    valor,
+                    ...destinatario,
+                    descricao,
+                    vencimento: data.toISOString().split('T')[0],
+                    tipoConta,
+                formaPagamento,
+                    status: 'Pendente'
+                });
+            }
         }
-    }
 
-    /* ===================================================== */
-    /* 08.4 RECORRÊNCIA MENSAL                              */
-    /* ===================================================== */
-    if (recorrencia === 'Mensal') {
-        for (let i = 0; i < quantidade; i++) {
-            const data = new Date(dataBase);
-            data.setMonth(dataBase.getMonth() + i);
+        /* ===================================================== */
+        /* 08.3 RECORRÊNCIA QUINZENAL                           */
+        /* ===================================================== */
+        if (recorrencia === 'Quinzenal') {
+            for (let i = 0; i < quantidade; i++) {
+                const data = new Date(dataBase);
+                data.setDate(dataBase.getDate() + i * 15);
 
-            db.financeiro.push({
-                tipo: 'Pagar',
-                valor,
-                nome,
-                descricao,
-                vencimento: data.toISOString().split('T')[0],
-                tipoConta,
-            formaPagamento,
-                status: 'Pendente'
-            });
+                db.financeiro.push({
+                    tipo: 'Pagar',
+                    valor,
+                    ...destinatario,
+                    descricao,
+                    vencimento: data.toISOString().split('T')[0],
+                    tipoConta,
+                formaPagamento,
+                    status: 'Pendente'
+                });
+            }
         }
-    }
 
-   await save();
+        /* ===================================================== */
+        /* 08.4 RECORRÊNCIA MENSAL                              */
+        /* ===================================================== */
+        if (recorrencia === 'Mensal') {
+            for (let i = 0; i < quantidade; i++) {
+                const data = new Date(dataBase);
+                data.setMonth(dataBase.getMonth() + i);
 
-closeModal();
+                db.financeiro.push({
+                    tipo: 'Pagar',
+                    valor,
+                    ...destinatario,
+                    descricao,
+                    vencimento: data.toISOString().split('T')[0],
+                    tipoConta,
+                formaPagamento,
+                    status: 'Pendente'
+                });
+            }
+        }
 
-navigate('financeiro', false);
+        await save();
+    });
 };
 
 /* ========================================================= */
@@ -1881,6 +1995,11 @@ window.abrirContaReceber = function (
 
 window.salvarContaReceber = async function () {
 
+    /* Ignorar nova tentativa enquanto o cadastro anterior está gravando. */
+    if (cadastroManualFinanceiroEmAndamento) {
+        return;
+    }
+
     const lancamento = {
 
         tipo: 'Receber',
@@ -1917,14 +2036,14 @@ return;
 
 }
 
-    db.financeiro.push(
-        lancamento
-    );
-await save();
+    await executarCadastroManualFinanceiro(async function () {
 
-closeModal();
+        db.financeiro.push(
+            lancamento
+        );
 
-navigate('financeiro', false);
+        await save();
+    });
 };
 
 /* ========================================================= */
@@ -1982,6 +2101,37 @@ window.toggleRecorrenciaFinanceiro = function () {
     }
 };
 /* ========================================================= */
+/* CONSULTAS FINANCEIRAS — IDENTIDADE E DATAS                */
+/* A pesquisa aceita nome antigo, fantasia, razão social e   */
+/* identificadores existentes; não modifica nenhum registro. */
+/* ========================================================= */
+function finNormConsulta(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');}
+function finTipoConsulta(l){return finNormConsulta(l?.tipo||l?.tipoFluxo);}
+function finAliasesConsulta(p){return [p?.nome,p?.fantasia,p?.nomeFantasia,p?.razaoSocial,p?.codigo,p?.id,p?.cnpj,p?.cpf,p?.documento].map(finNormConsulta).filter(Boolean);}
+function finNomeConsulta(p,tipo){return String((tipo==='Pagar'?p?.fantasia||p?.nomeFantasia:p?.nomeFantasia||p?.fantasia)||p?.nome||p?.razaoSocial||'').trim();}
+function finPessoasConsulta(tipo){return tipo==='Pagar'?(db.fornecedores||[]):(db.clientes||[]);}
+function finCombinaPessoaConsulta(l,ref,tipo){
+    const alvo=finNormConsulta(ref);
+    if(!alvo)return true;
+    const campos=[l.nome,l.fornecedor,l.cliente,l.fornecedorId,l.clienteId,l.codigoFornecedor,l.codigoCliente,l.fornecedorCodigo,l.clienteCodigo].map(finNormConsulta).filter(Boolean);
+    if(campos.includes(alvo))return true;
+    // Expande somente uma identidade inequívoca; evita unir homônimos diferentes.
+    const candidatos=finPessoasConsulta(tipo).filter(p=>finAliasesConsulta(p).includes(alvo));
+    if(candidatos.length!==1)return false;
+    const aliases=finAliasesConsulta(candidatos[0]);
+    return campos.some(c=>aliases.includes(c)&&finPessoasConsulta(tipo).filter(p=>finAliasesConsulta(p).includes(c)).length===1);
+}
+function finOpcoesPessoaConsulta(tipo){
+    const opcoes=new Map();
+    const pessoas=finPessoasConsulta(tipo);
+    pessoas.forEach(p=>{const valor=String(p.nome||p.razaoSocial||p.fantasia||p.nomeFantasia||p.codigo||'').trim();if(valor)opcoes.set(finNormConsulta(valor),{valor,rotulo:finNomeConsulta(p,tipo)||valor});});
+    // Inclui os nomes históricos ainda gravados em lançamentos, mesmo se o cadastro mudou ou foi excluído.
+    (db.financeiro||[]).filter(l=>finTipoConsulta(l)===finNormConsulta(tipo)).forEach(l=>{const valor=String(l.nome||l.fornecedor||l.cliente||'').trim();if(valor&&!opcoes.has(finNormConsulta(valor))&&!pessoas.some(p=>finAliasesConsulta(p).includes(finNormConsulta(valor))))opcoes.set(finNormConsulta(valor),{valor,rotulo:valor+' (histórico)'});});
+    return [...opcoes.values()].sort((a,b)=>a.rotulo.localeCompare(b.rotulo,'pt-BR',{sensitivity:'base'})).map(x=>`<option value="${escaparFin(x.valor)}">${escaparFin(x.rotulo)}</option>`).join('');
+}
+function finDataConsulta(v){const t=String(v??'').trim();const b=t.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:$|[T ])/);return b?`${b[3]}-${b[2]}-${b[1]}`:/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(t)?t.slice(0,10):'';}
+
+/* ========================================================= */
 /* 12. CONSULTA FINANCEIRA EM MODAL                         */
 /* ========================================================= */
 
@@ -2026,11 +2176,7 @@ window.abrirConsultaFinanceiro = function () {
         <label>Fornecedor</label>
         <select id="consulta-pessoa">
             <option value="">Todos</option>
-            ${ordenarFornecedoresFinanceiro(
-                db.fornecedores
-            ).map(f => `
-                <option value="${f.nome}">${f.nome}</option>
-            `).join('')}
+            ${finOpcoesPessoaConsulta('Pagar')}
         </select>
     </div>
 
@@ -2069,18 +2215,14 @@ window.toggleConsultaFinanceiro = function () {
 <label>Fornecedor</label>
 <select id="consulta-pessoa">
     <option value="">Todos</option>
-    ${ordenarFornecedoresFinanceiro(
-        db.fornecedores
-    ).map(f => `<option value="${f.nome}">${f.nome}</option>`).join('')}
+    ${finOpcoesPessoaConsulta('Pagar')}
 </select>`;
     } else {
         box.innerHTML = `
 <label>Cliente</label>
 <select id="consulta-pessoa">
     <option value="">Todos</option>
-    ${ordenarClientesFinanceiro(
-        db.clientes
-    ).map(c => `<option value="${c.nome}">${nomeExibicaoClienteDominus(c)}</option>`).join('')}
+    ${finOpcoesPessoaConsulta('Receber')}
 </select>`;
     }
 };
@@ -2101,13 +2243,18 @@ window.consultarFinanceiro = function () {
     const pessoa = document.getElementById('consulta-pessoa').value;
     const tipoContaBusca=tipo==='Pagar' ? (document.getElementById('consulta-tipo-conta')?.value||'') : '';
 
-    /* Filtra os resultados conforme os campos da consulta. */
-    window.dadosConsultaFinanceiro = db.financeiro.filter(l => {
-        if (l.tipo !== tipo) return false;
-        if (inicio && l.vencimento < inicio) return false;
-        if (fim && l.vencimento > fim) return false;
-        if (pessoa && l.nome !== pessoa) return false;
-        if (tipoContaBusca && l.tipoConta !== tipoContaBusca) return false;
+    /* Filtra os resultados conforme os campos da consulta.
+       Preserva as referências originais para que editar/excluir/dar baixa continuem funcionando.
+       Datas da consulta continuam sendo vencimentos, conforme a tela existente. */
+    if(inicio&&fim&&inicio>fim){alert('A data inicial deve ser anterior ou igual à final.');return;}
+    window.dadosConsultaFinanceiro = (db.financeiro||[]).filter(l => {
+        if (finTipoConsulta(l) !== finNormConsulta(tipo)) return false;
+        const vencimento=finDataConsulta(l.vencimento);
+        if ((inicio||fim)&&!vencimento) return false;
+        if (inicio && vencimento < inicio) return false;
+        if (fim && vencimento > fim) return false;
+        if (pessoa && !finCombinaPessoaConsulta(l,pessoa,tipo)) return false;
+        if (tipoContaBusca && finNormConsulta(l.tipoConta) !== finNormConsulta(tipoContaBusca)) return false;
         return true;
     });
 
@@ -2308,6 +2455,8 @@ onConfirm: async function(){
 
 
 
+const dataBaixa=document.getElementById('consulta-data-baixa')?.value;
+if(!dataBaixa){alert('Informe a data efetiva da baixa.');return;}
 const forma=document.getElementById('consulta-forma-baixa')?.value;
 if(!forma){alert('Selecione a forma de pagamento ou recebimento.');return;}
 if(lanc.tipo==='Pagar') lanc.formaPagamento=forma;
